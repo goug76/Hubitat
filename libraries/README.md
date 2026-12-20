@@ -1,9 +1,34 @@
-Document each shared library’s consumers and version requirements. Test upgrades against every consumer.
+# Goug Labs shared libraries
 
-## When to share code
+## Logging 0.1.0
 
-Start standalone. Extract a helper when two real consumers need the same behavior and can share a tested update path. Prefix helper names to avoid collisions. Keep device state, commands, preferences and schedules in the consumer.
+[Logging source](logging.groovy) · [Virtual switch](../examples/logging/virtual-switch.groovy) · [Observer app](../examples/logging/switch-observer.groovy)
 
-Hubitat supports named libraries. Include expansion occurs when saving a consumer. Test a fresh installation, library change, consumer re-save and rollback before relying on automatic distribution. No production package currently requires a library.
+These examples exercise native Hubitat includes. The standalone 0.3.0 contact driver remains independent. The examples are for manual testing and are outside the HPM catalog.
 
-See [Hubitat library definition](https://docs2.hubitat.com/en/developer/library-definition), [include example](https://community.hubitat.com/t/how-to-use-library-code/76131) and [the sample exercise](../templates/).
+### Test on one hub
+
+1. Under Developer Tools → Libraries Code, add and save the Logging source. Confirm the namespace is gouglabs and the name is Logging.
+2. In Drivers Code, add the virtual switch as a **new** driver. Under Devices, add a virtual device of type Goug Labs Logging Test Switch. Give it a distinct label and leave it out of existing rules.
+3. With default settings, click Test Logging. Expect info, warn and error entries labeled as tests. No switch event should appear. Enable debug and save, then repeat for all four levels. Disable description logging to suppress info only.
+4. Add the observer under Apps Code, then install it from Apps as a user app. Select the virtual switch and enable description logging in both examples. Turn the switch on and off. Look for one switch change and one observer message per transition. Repeating the same command should produce no new observer message.
+5. Enable debug on only one side. Confirm only that component logs debug messages. Check its glExpireDebug job. Save again after a minute and confirm the deadline stays fixed. After 30 minutes, confirm debug is off and a new test produces no debug entry.
+6. To check recompilation on a test hub, temporarily change only glLoggingVersion() to return '0.1.0-test' in the library. With debug on in both examples, run Test Logging and toggle the switch. Both diagnostics should show the new library version without manually saving either consumer. The prefix still shows the component version. Restore the original library and verify both again.
+7. To clean up, remove the installed observer and virtual device, then their app and driver code. Remove the library last if no other consumers use it.
+
+### Consumer contract
+
+Put `#include gouglabs.Logging` at column one. Provide glIsDriver(), glLogOwner() and glComponentVersion() as in the examples. Call glInitLogging() after installation, preference changes and restart. Reserve state.glDebugUntil and the callback glExpireDebug for this library. Each consumer owns its settings and deadline.
+
+| Method | Purpose | Default |
+| --- | --- | --- |
+| glLogInfo | Meaningful transitions | Enabled unless infoEnabled is false |
+| glLogDebug | Temporary diagnostics | Off until debugEnabled is saved |
+| glLogWarn | Recoverable issue | Always logged |
+| glLogError | Failure requiring attention | Always logged |
+
+Pass sanitized messages only. The library formats text verbatim. Avoid secrets, full URLs, headers and raw responses. Debug stops at the deadline even if the scheduled callback runs late.
+
+Run `groovy tests/logging.groovy` from the repository root. CI appends the library methods to each example in memory. Live testing covers Hubitat's include processing, UI, job persistence and actual subscription delivery.
+
+[Hubitat library definition and recompilation](https://docs2.hubitat.com/en/developer/library-definition)

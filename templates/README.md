@@ -32,7 +32,7 @@ The [library](library-template.groovy) is optional. To test reuse, save it in Li
 #include gouglabs.SampleLibrary
 ```
 
-Change the handler assignment to `state.lastSwitchValue = gougCleanText(evt.value)`. Save and repeat the switch test. Re-save the consumer after library changes and verify the updated behavior. Remove consumers before removing a library.
+Change the handler assignment to `state.lastSwitchValue = gougCleanText(evt.value)`. Save and repeat the switch test. After a library change, verify that the consumer picks it up automatically. Remove consumers before removing a library.
 
 ## Automated checks
 
