@@ -20,3 +20,14 @@ jobs:
         run: groovy tests/utilities.groovy
       - name: Exercise device health transitions and overview
         run: groovy tests/health.groovy
+      - name: Verify committed standalone files and rebuild
+        run: |
+          python3 scripts/build.py --check
+          python3 scripts/build.py
+      - name: Compare modular and standalone behavior
+        run: groovy tests/modular.groovy
+      - uses: actions/upload-artifact@v4
+        with:
+          name: standalone-groovy
+          path: builds/
+          if-no-files-found: error
