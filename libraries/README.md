@@ -32,3 +32,9 @@ Pass sanitized messages only. The library formats text verbatim. Avoid secrets, 
 Run `groovy tests/logging.groovy` from the repository root. CI appends the library methods to each example in memory. Live testing covers Hubitat's include processing, UI, job persistence and actual subscription delivery.
 
 [Hubitat library definition and recompilation](https://docs2.hubitat.com/en/developer/library-definition)
+
+## Utilities 0.1.0
+
+[Source](utilities.groovy) · [Reference and virtual device walkthrough](../examples/utilities/)
+
+Independent time, conversion and text helpers. No logging dependency.
