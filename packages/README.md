@@ -1,0 +1,1 @@
+The catalog is empty. Add a package manifest and its repository.json entry together after manual installation and upgrade testing. Verify raw links from a signed-out session before announcing availability.

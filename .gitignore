@@ -1,0 +1,11 @@
+.env*
+*.log
+*.key
+*.pem
+*.lzf
+private/
+backups/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

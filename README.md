@@ -1,0 +1,18 @@
+# Hubitat · Goug Labs
+
+Local-first applications, drivers and libraries for Hubitat Elevation.
+
+**Project status** — Development setup is ready. No devices or packages have been released yet. The first planned driver is a Shelly Gen4 garage door controller with contact sensor feedback.
+
+## Find your starting point
+
+| Goal | Guide |
+| --- | --- |
+| Set up a released integration | [Installation and rollback](docs/installation.md) |
+| Investigate a missed event | [Troubleshooting](docs/troubleshooting.md) |
+| Write a driver or app | [Development standards](docs/development-standards.md) and [templates](templates/) |
+| Prepare a package | [Hubitat Package Manager](packages/) |
+
+Browse [drivers by manufacturer](drivers/), [apps](apps/) and [shared libraries](libraries/).
+
+[John Goughenour · Goug Labs](https://gouglabs.com) · [MIT license](LICENSE)
