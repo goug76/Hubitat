@@ -16,3 +16,5 @@ jobs:
         run: groovy tests/templates.groovy
       - name: Exercise shared logging in both consumers
         run: groovy tests/logging.groovy
+      - name: Exercise Utilities and its virtual driver
+        run: groovy tests/utilities.groovy
