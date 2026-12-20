@@ -18,3 +18,5 @@ jobs:
         run: groovy tests/logging.groovy
       - name: Exercise Utilities and its virtual driver
         run: groovy tests/utilities.groovy
+      - name: Exercise device health transitions and overview
+        run: groovy tests/health.groovy
