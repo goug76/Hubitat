@@ -66,12 +66,13 @@ void glHealthReset() {
 
 void glHealthSuccess() {
     if (!glHealthEnabled()) return
+    boolean resume = settings.healthRecovery == false && (state.glFailures ?: 0) >= glHealthLimit()
     state.glSuccessMs = now()
     state.glFailures = 0
     state.remove('glAwaitingReport')
     glHealthEmit('lastSuccessfulCommunication', glHealthTime(state.glSuccessMs))
     glHealthPublish()
-    if (settings.healthRecovery == false) glHealthSchedule()
+    if (resume) glHealthSchedule()
 }
 
 // Call only after a verified successful read.
@@ -83,6 +84,7 @@ void glHealthFailure() {
     state.glFailures = Math.min(1000000000L, ((state.glFailures ?: 0) as long) + 1L)
     glHealthEmit('lastFailedCommunication', glHealthTime(state.glFailureMs))
     glHealthPublish()
+    if (!glHealthShouldProbe()) unschedule('glHealthCheck')
 }
 
 private boolean glHealthShouldProbe() {

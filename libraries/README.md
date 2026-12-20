@@ -38,3 +38,7 @@ Run `groovy tests/logging.groovy` from the repository root. CI appends the libra
 [Source](utilities.groovy) · [Reference and virtual device walkthrough](../examples/utilities/)
 
 Independent time, conversion and text helpers. No logging dependency.
+
+## Health 0.1.0
+
+[Source](health.groovy) · [Integration and simulation guide](../apps/device-health/)

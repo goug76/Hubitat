@@ -2,7 +2,7 @@
 
 Local-first applications, drivers and libraries for Hubitat Elevation.
 
-**Project status** — Development setup is ready. No devices or packages have been released yet. The first planned driver is a Shelly Gen4 garage door controller with contact sensor feedback.
+**Project status** — Development setup is ready. The Device Health app and virtual examples are available for manual testing. No HPM packages have been released yet. The first planned driver is a Shelly Gen4 garage door controller with contact sensor feedback.
 
 ## Find your starting point
 
@@ -10,6 +10,7 @@ Local-first applications, drivers and libraries for Hubitat Elevation.
 | --- | --- |
 | Test a virtual sensor | [Template walkthrough](templates/) |
 | Test shared logging | [Library and two examples](libraries/) |
+| Review device health | [Read-only app and virtual simulator](apps/device-health/) |
 | Test time, conversion and text helpers | [Utilities walkthrough](examples/utilities/) |
 | Set up a released integration | [Installation and rollback](docs/installation.md) |
 | Investigate a missed event | [Troubleshooting](docs/troubleshooting.md) |
