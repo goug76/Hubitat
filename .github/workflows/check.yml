@@ -14,3 +14,5 @@ jobs:
           sudo apt-get install -y groovy
       - name: Exercise templates with simulated Hubitat services
         run: groovy tests/templates.groovy
+      - name: Exercise shared logging in both consumers
+        run: groovy tests/logging.groovy
