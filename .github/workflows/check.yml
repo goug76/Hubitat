@@ -8,3 +8,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 .github/check.py
+      - name: Install Groovy
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y groovy
+      - name: Exercise templates with simulated Hubitat services
+        run: groovy tests/templates.groovy
