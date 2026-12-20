@@ -34,3 +34,7 @@ Use error for failures requiring intervention, warn for recoverable failures, in
 - Verify clean install, upgrade and removal before publishing a package. Keep test templates out of the catalog.
 
 References: [Hubitat device code](https://docs2.hubitat.com/en/developer/driver/code), [app lifecycle](https://docs2.hubitat.com/en/developer/app/overview), [HPM developer guide](https://hubitatpackagemanager.hubitatcommunity.com/devs1.html).
+
+## Device page and logs
+
+Give each preference a short title and a description explaining the effect and units. Keep the source, author, license and guide URL in the header. Use one version method for the displayed version and log prefix. Prefix messages with the device display name and version. Store timestamps as epoch milliseconds internally, display local time with its zone, and use UTC if the hub has no configured zone. Never refresh a reading just to reformat it.

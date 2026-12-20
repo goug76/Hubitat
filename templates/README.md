@@ -11,7 +11,7 @@ These are independent examples. Use disposable virtual devices with no rule refe
 | --- | --- | --- |
 | Refresh before any reading | Unset | unknown |
 | Simulate Open | open | current |
-| Refresh after ten seconds | open, no second transition | current, newer lastReportMs |
+| Refresh after ten seconds | open, no second transition | current, newer Last Report |
 | Wait over a minute from that refresh | open | stale |
 | Simulate Closed | closed | current |
 | Simulate Timeout, then Initialize and Configure | closed | stale |
@@ -37,3 +37,9 @@ Change the handler assignment to `state.lastSwitchValue = gougCleanText(evt.valu
 ## Automated checks
 
 From the repository root run `python3 .github/check.py` and `groovy tests/templates.groovy`. The Groovy harness simulates time, events, settings and subscriptions. It skips the metadata and preferences closures. Hub compilation, UI, event history, radio traffic, real scheduling and HPM upgrades require separate tests.
+
+## Contact sample 0.3.0 upgrade
+
+Edit the existing driver in Drivers Code, import the new source, save, then click Initialize on the virtual device. Existing preferences and contact history are retained. Initialize migrates the old timestamp without inventing a new reading. Check Last Report against the hub clock after Simulate Open. Expect a zone abbreviation and an unchanged time after Simulate Timeout.
+
+The public numeric lastReportMs attribute has been retired. Update any test rules using it. The new lastReport string is for display. Use reportStatus for freshness checks. An old Last Report Ms entry may linger on an upgraded device and will no longer update.

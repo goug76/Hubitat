@@ -1,9 +1,9 @@
 // Run each script with a minimal fake Hubitat binding. No network or real devices.
 def values = [:], events = [], timers = [:], prefs = [debugEnabled:true, staleMinutes:1]
 def memory = [:], subscriptions = [], clock = 1000000L
-def deviceStub = [currentValue:{ values[it] }, updateSetting:{ key, spec -> prefs[key] = spec.value.toBoolean() }]
+def deviceStub = [displayName:"Test", currentValue:{ values[it] }, updateSetting:{ key, spec -> prefs[key] = spec.value.toBoolean() }]
 def ctx = new Binding([
-    metadata:{ Closure ignored -> }, definition:{ Map ignored -> }, preferences:{ Closure ignored -> },
+    location:[timeZone:TimeZone.getTimeZone("America/New_York")], metadata:{ Closure ignored -> }, definition:{ Map ignored -> }, preferences:{ Closure ignored -> },
     library:{ Map ignored -> }, device:deviceStub, settings:prefs, state:memory, now:{ clock },
     log:[debug:{ msg -> }, warn:{ msg -> }, info:{ msg -> }],
     sendEvent:{ e -> values[e.name] = e.value; events << e },
@@ -26,7 +26,8 @@ assert values.contact == 'open' && values.reportStatus == 'current'
 clock += 10000
 d.refresh()
 assert events.count { it.name == 'contact' } == 1
-assert values.lastReportMs == clock
+assert memory.lastReportMs == clock
+assert values.lastReport.endsWith("EST")
 clock += 50000
 d.initialize()
 assert timers.checkReportAge == 10 && timers.disableDebug == 1740
@@ -48,6 +49,17 @@ d.configure()
 assert !prefs.debugEnabled && !timers.containsKey('disableDebug')
 d.updated()
 assert values.reportStatus == 'stale'
+// Upgrade a 0.2.0 state without refreshing the age of its observation.
+memory.remove('lastReportMs')
+memory.lastReport = 1751371200000L
+clock = memory.lastReport + 120000L
+d.initialize()
+assert values.driverVersion == '0.3.0'
+assert values.lastReport == 'Jul 1, 2025 8:00:00 AM EDT'
+assert values.reportStatus == 'stale' && !memory.containsKey('lastReport')
+ctx.location.timeZone = null
+d.initialize()
+assert values.lastReport.endsWith('UTC')
 def app = loadTemplate('app')
 app.installed()
 app.updated()

@@ -1,6 +1,7 @@
 // Goug Labs | John Goughenour | MIT | https://github.com/goug76/Hubitat
+// Goug Labs Sample Contact | https://github.com/goug76/Hubitat/tree/main/templates
 // Virtual demonstration only. Replace the simulator with a read-only transport.
-String driverVersion() { '0.2.0' }
+String driverVersion() { '0.3.0' }
 
 metadata {
     definition(name: 'Goug Labs Sample Contact', namespace: 'gouglabs', author: 'John Goughenour') {
@@ -9,16 +10,19 @@ metadata {
         capability 'Configuration'
         capability 'Refresh'
         attribute 'reportStatus', 'enum', ['unknown', 'current', 'stale']
-        attribute 'lastReportMs', 'number'
+        attribute 'lastReport', 'string'
         attribute 'driverVersion', 'string'
         command 'simulateOpen'
         command 'simulateClosed'
         command 'simulateTimeout'
     }
     preferences {
-        input name: 'infoEnabled', type: 'bool', title: 'Log contact changes', defaultValue: true
-        input name: 'debugEnabled', type: 'bool', title: 'Debug for up to 30 minutes', defaultValue: false
-        input name: 'staleMinutes', type: 'number', title: 'Minutes before a report becomes stale', range: '1..1440', defaultValue: 60
+        input name: 'infoEnabled', type: 'bool', title: 'Enable description logging',
+            description: 'Log the first contact reading and changes between open and closed.', defaultValue: true
+        input name: 'debugEnabled', type: 'bool', title: 'Enable debug logging',
+            description: 'Log diagnostics for 30 minutes. Saving settings does not extend the timer.', defaultValue: false
+        input name: 'staleMinutes', type: 'number', title: 'Report timeout (minutes)',
+            description: 'Mark the last reading stale after 1 to 1440 minutes without a valid report.', range: '1..1440', defaultValue: 60
     }
 }
 
@@ -28,6 +32,11 @@ void updated() { initialize() }
 void configure() { initialize() }
 
 void initialize() {
+    if (state.lastReport != null) {
+        if (state.lastReportMs == null) state.lastReportMs = state.lastReport
+        state.remove('lastReport')
+    }
+    if (state.lastReportMs != null) publishReportTime()
     armDebug()
     publish('driverVersion', driverVersion())
     checkReportAge()
@@ -42,8 +51,8 @@ void simulateTimeout() { state.sourceContact = null; refresh() }
 void refresh() {
     if (!state.sourceContact) {
         state.readFailed = true
-        if (state.lastReport != null) publish('reportStatus', 'stale')
-        log.warn 'No reading available. Retaining the last contact value.'
+        if (state.lastReportMs != null) publish('reportStatus', 'stale')
+        log.warn(logLine('No reading available. Retaining the last contact value.'))
         return
     }
     acceptReport(state.sourceContact)
@@ -52,15 +61,21 @@ void refresh() {
 // A valid duplicate is evidence of communication, not a contact transition.
 private void acceptReport(String value) {
     if (!(value in ['open', 'closed'])) {
-        log.warn 'Ignored invalid contact report'
+        log.warn(logLine('Ignored invalid contact report'))
         return
     }
     state.readFailed = false
-    state.lastReport = now()
-    sendEvent(name: 'lastReportMs', value: state.lastReport)
-    if (publish('contact', value) && settings.infoEnabled != false) log.info "Contact is ${value}"
+    state.lastReportMs = now()
+    publishReportTime()
+    if (publish('contact', value) && settings.infoEnabled != false) log.info(logLine("Contact is ${value}"))
     checkReportAge()
     debugLog('Accepted contact report')
+}
+
+// Display time in the hub zone. Age calculations always use epoch milliseconds.
+private void publishReportTime() {
+    Date report = new Date(state.lastReportMs as long)
+    publish('lastReport', report.format('MMM d, yyyy h:mm:ss a z', location.timeZone ?: TimeZone.getTimeZone('UTC')))
 }
 
 private boolean publish(String key, String value) {
@@ -69,9 +84,10 @@ private boolean publish(String key, String value) {
     return true
 }
 
+// Report freshness
 void checkReportAge() {
     unschedule('checkReportAge')
-    if (state.lastReport == null) {
+    if (state.lastReportMs == null) {
         publish('reportStatus', 'unknown')
         return
     }
@@ -80,7 +96,7 @@ void checkReportAge() {
         return
     }
     int minutes = Math.max(1, Math.min(1440, (settings.staleMinutes ?: 60) as int))
-    long remaining = (state.lastReport as long) + minutes * 60000L - now()
+    long remaining = (state.lastReportMs as long) + minutes * 60000L - now()
     publish('reportStatus', remaining > 0 ? 'current' : 'stale')
     if (remaining > 0) runIn(secondsLeft(remaining), 'checkReportAge', [overwrite: true])
 }
@@ -105,6 +121,11 @@ void disableDebug() {
     state.debugUntil = null
 }
 
+// Diagnostics
+private String logLine(String message) {
+    return "${device.displayName} [v${driverVersion()}] ${message}"
+}
+
 private void debugLog(String message) {
-    if (settings.debugEnabled && state.debugUntil != null && now() < state.debugUntil) log.debug message
+    if (settings.debugEnabled && state.debugUntil != null && now() < state.debugUntil) log.debug(logLine(message))
 }
