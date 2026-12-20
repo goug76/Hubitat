@@ -17,7 +17,7 @@ def body(name):
     header, marker, methods = text.partition('String gl' + name + 'Version()')
     if (not marker or not re.search(r"\bname:\s*'" + name + "'", header)
             or not re.search(r"namespace:\s*'gouglabs'", header)
-            or not header.rstrip().endswith(')') or '#include' in text):
+            or not re.fullmatch(r'(?:\s*//[^\n]*\n)*\s*library\s*\([^()]*\)\s*', header) or '#include' in text):
         raise ValueError(f'Unsupported library layout in {path}')
     return marker + methods.rstrip()
 

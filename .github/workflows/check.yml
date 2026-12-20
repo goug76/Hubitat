@@ -22,6 +22,7 @@ jobs:
         run: groovy tests/health.groovy
       - name: Verify committed standalone files and rebuild
         run: |
+          python3 -B scripts/test_build.py
           python3 scripts/build.py --check
           python3 scripts/build.py
       - name: Compare modular and standalone behavior
@@ -29,5 +30,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: standalone-groovy
-          path: builds/
+          path: builds/**/*.groovy
           if-no-files-found: error

@@ -8,6 +8,7 @@ Local-first applications, drivers and libraries for Hubitat Elevation.
 
 | Goal | Guide |
 | --- | --- |
+| Compare modular and standalone scripts | [Build and hub test guide](builds/) |
 | Test a virtual sensor | [Template walkthrough](templates/) |
 | Test shared logging | [Library and two examples](libraries/) |
 | Review device health | [Read-only app and virtual simulator](apps/device-health/) |
