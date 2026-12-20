@@ -11,5 +11,8 @@ void updated() {
     unsubscribe()
     initialize()
 }
-void initialize() { subscribe(sourceSwitch, "switch", "switchHandler"); state.lastSwitchValue = sourceSwitch.currentValue("switch") }
+void initialize() {
+    subscribe(sourceSwitch, "switch", "switchHandler")
+    state.lastSwitchValue = sourceSwitch.currentValue("switch")
+}
 void switchHandler(evt) { state.lastSwitchValue = evt.value }

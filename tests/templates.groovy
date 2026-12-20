@@ -12,7 +12,7 @@ def ctx = new Binding([
     unsubscribe:{ subscriptions.clear() }
 ])
 def loadTemplate = { name ->
-    def script = new GroovyShell(ctx).parse(new File("templates/${name}-template.groovy"))
+    def script = new GroovyShell(ctx).parse(new File("templates/${name}-template.groovy").getText("UTF-8"), "${name}Template.groovy")
     script.run()
     script
 }

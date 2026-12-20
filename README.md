@@ -8,6 +8,7 @@ Local-first applications, drivers and libraries for Hubitat Elevation.
 
 | Goal | Guide |
 | --- | --- |
+| Test a virtual sensor | [Template walkthrough](templates/) |
 | Set up a released integration | [Installation and rollback](docs/installation.md) |
 | Investigate a missed event | [Troubleshooting](docs/troubleshooting.md) |
 | Write a driver or app | [Development standards](docs/development-standards.md) and [templates](templates/) |
