@@ -5,6 +5,7 @@ import re
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = {
+    'packages/development/hpm-test/source.groovy': 'drivers/hpm-test.groovy',
     'templates/modular-contact.groovy': 'drivers/modular-contact.groovy',
     'examples/logging/switch-observer.groovy': 'apps/switch-observer.groovy',
 }

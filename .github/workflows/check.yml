@@ -32,3 +32,5 @@ jobs:
           name: standalone-groovy
           path: builds/**/*.groovy
           if-no-files-found: error
+      - name: Verify HPM test driver state across simulated code replacements
+        run: groovy tests/hpm.groovy
