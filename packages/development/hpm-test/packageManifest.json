@@ -1,0 +1,18 @@
+{
+  "packageName": "Goug Labs HPM Test",
+  "author": "John Goughenour",
+  "version": "0.1.0",
+  "dateReleased": "2026-12-20",
+  "releaseNotes": "Initial virtual driver with a persistent test counter and preference.",
+  "licenseFile": "https://raw.githubusercontent.com/goug76/Hubitat/02de863373f1fb604b569aaa0ee81a871f29e8dc/LICENSE",
+  "documentationLink": "https://github.com/goug76/Hubitat/tree/develop/packages/development/hpm-test",
+  "drivers": [
+    {
+      "id": "c217334b-9213-4e23-9d4c-f5639ab21f42",
+      "name": "Goug Labs HPM Test",
+      "namespace": "gouglabs",
+      "location": "https://raw.githubusercontent.com/goug76/Hubitat/02de863373f1fb604b569aaa0ee81a871f29e8dc/builds/drivers/hpm-test.groovy",
+      "required": true
+    }
+  ]
+}

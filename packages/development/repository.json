@@ -1,0 +1,12 @@
+{
+  "author": "John Goughenour",
+  "gitHubUrl": "https://github.com/goug76/Hubitat",
+  "packages": [
+    {
+      "name": "Goug Labs HPM Test",
+      "category": "Convenience",
+      "location": "https://raw.githubusercontent.com/goug76/Hubitat/develop/packages/development/hpm-test/packageManifest.json",
+      "description": "Virtual driver for HPM installation, upgrade and repair testing."
+    }
+  ]
+}
