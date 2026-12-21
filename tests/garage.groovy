@@ -15,7 +15,7 @@ def ctx=new Binding([
         cb([status:200,data:reply])
     }
 ])
-def d=new GroovyShell(ctx).parse(new File('builds/drivers/garage-monitor.groovy'))
+def d=new GroovyShell(ctx).parse(new File('builds/drivers/garage-monitor.groovy').text)
 d.run()
 assert !d.glShellyHost(null)
 assert !d.glShellyHost('192.168.1.999')
