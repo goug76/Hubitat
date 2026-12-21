@@ -1,5 +1,5 @@
 name: Check repository
-on: [push, pull_request]
+on: [push, pull_request, workflow_call]
 permissions:
   contents: read
 jobs:
@@ -12,6 +12,12 @@ jobs:
       - name: Validate development catalog and pinned HPM driver
         run: python3 scripts/hpm_test.py
       - run: python3 .github/check.py
+      - name: Exercise release previews and local-only publication
+        run: python3 -B scripts/test_release.py
+      - name: Dry run the HPM development package
+        run: |
+          python3 scripts/release.py hpm-test develop
+          (cd release-output && sha256sum --check SHA256SUMS)
       - name: Install Groovy
         run: |
           sudo apt-get update -qq

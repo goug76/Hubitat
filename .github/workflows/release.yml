@@ -1,0 +1,53 @@
+name: Release component
+on:
+  workflow_dispatch:
+    inputs:
+      component:
+        description: Component from releases/components.json
+        required: true
+        type: choice
+        options: [hpm-test, logging, utilities, health]
+      publish:
+        description: Publish GitHub release and applicable HPM metadata
+        required: true
+        default: false
+        type: boolean
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  checks:
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'
+    uses: ./.github/workflows/check.yml
+  preview:
+    needs: checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 scripts/release.py "$COMPONENT" "$GITHUB_REF_NAME"
+        env:
+          COMPONENT: ${{ inputs.component }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-preview
+          path: release-output/
+          if-no-files-found: error
+  publish:
+    if: inputs.publish
+    needs: preview
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - run: python3 scripts/release.py "$COMPONENT" "$GITHUB_REF_NAME" --publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMPONENT: ${{ inputs.component }}

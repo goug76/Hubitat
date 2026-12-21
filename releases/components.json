@@ -1,0 +1,22 @@
+{
+  "hpm-test": {
+    "kind": "driver",
+    "branches": ["develop"],
+    "file": "builds/drivers/hpm-test.groovy",
+    "name": "Goug Labs HPM Test",
+    "id": "c217334b-9213-4e23-9d4c-f5639ab21f42",
+    "description": "Virtual driver for HPM installation, upgrade and repair testing."
+  },
+  "logging": {
+    "kind": "library", "branches": ["develop", "main"],
+    "file": "libraries/logging.groovy", "name": "Logging"
+  },
+  "utilities": {
+    "kind": "library", "branches": ["develop", "main"],
+    "file": "libraries/utilities.groovy", "name": "Utilities"
+  },
+  "health": {
+    "kind": "library", "branches": ["develop", "main"],
+    "file": "libraries/health.groovy", "name": "Health"
+  }
+}

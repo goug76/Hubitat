@@ -56,6 +56,16 @@ if __name__ == '__main__':
     if entry['location'] in (root / 'repository.json').read_text() or name in (root / 'repository.json').read_text():
         raise ValueError('Development test package leaked into the production catalog')
     for path, doc in expected.items():
+        if path == catalog:
+            current = json.loads(path.read_text())
+            others = [item for item in current["packages"] if item["location"] != entry["location"]]
+            if any(item["name"] == name for item in others):
+                raise ValueError("Duplicate test package")
+            doc["packages"] = others + [entry]
+            if not args.prepare:
+                if current["packages"].count(entry) != 1:
+                    raise ValueError("Missing or invalid test package entry")
+                continue
         if args.prepare:
             path.write_text(json.dumps(doc, indent=2) + '\n')
         elif json.loads(path.read_text()) != doc:
