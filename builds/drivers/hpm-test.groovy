@@ -10,13 +10,13 @@ metadata {
         command 'recordTest'
     }
     preferences {
-        input name: 'marker', type: 'string', title: 'Test marker', defaultValue: 'Baseline',
+        input name: 'marker', type: 'text', title: 'Test marker', defaultValue: 'Baseline',
               description: 'Enter a short non-sensitive value to compare after an update.'
     }
 }
 
 
-String driverVersion() { '0.1.0' }
+String driverVersion() { '0.1.1' }
 void installed() { initialize() }
 void updated() { initialize() }
 void initialize() { refresh() }

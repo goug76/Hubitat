@@ -9,9 +9,14 @@ def load = { source ->
 }
 def source = new File('builds/drivers/hpm-test.groovy').getText('UTF-8')
 assert !source.contains('#include')
+assert source.contains("input name: 'marker', type: 'text'")
+assert source.contains("attribute 'testMarker', 'string'")
 def d = load(source)
 d.installed()
 assert values.testCount == 0 && values.testMarker == 'Baseline'
+settingsMap.marker = "   "
+d.updated()
+assert values.testMarker == "Baseline"
 settingsMap.marker = 'Home HPM'
 d.updated()
 2.times { d.recordTest() }
