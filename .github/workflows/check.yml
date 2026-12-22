@@ -50,3 +50,4 @@ jobs:
       - name: Verify HPM test driver state across simulated code replacements
         run: groovy tests/hpm.groovy
       - run: groovy tests/garage.groovy
+      - run: groovy tests/controller.groovy

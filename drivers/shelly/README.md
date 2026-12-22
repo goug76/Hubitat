@@ -17,3 +17,15 @@ Update the existing monitor code and initialize. The first reading establishes a
 Door Position is closed, not closed, or unknown. A failed HTTP read or silence exceeding the poll interval plus 15 seconds makes position unknown. Contact retains its last value. The next valid reading restores position even if contact is unchanged. Health counts failed reads separately.
 
 After a normal contact change, note the change fields, press Refresh, and verify only the report fields advance. Initialize again with the door stationary and confirm the history survives. Leave the working opener unchanged.
+
+## Supervised Garage Controller 0.1.0
+
+Import [standalone controller](../../builds/drivers/garage-controller.groovy) separately as a new virtual device. Keep the existing opener and monitor unchanged. Use a distinct network ID. Leave control disabled and keep this test device out of routines, voice assistants and remote controls. Use only a trusted private LAN with unauthenticated local RPC.
+
+Enter the Shelly address and match the tested inversion. Save, then Configure. This reads settings only. Verify configurationStatus, contact, inputState, doorPosition, health and live reporting. Compare both endpoints with the physical door during normal operation. If live updates fail, check logs and socket availability. HTTP corrections count transitions observed over HTTP first, including startup reconciliation. They cannot prove a dropped notification.
+
+Configure checks for an enabled switch input, detached relay, startup off, auto-on disabled and one-second auto-off. Verified only describes these settings. Confirm the correct physical opener, working entrapment protection and clear path independently. Do not use unattended. Never operate other controls concurrently.
+
+For later supervised testing only, enable control while in direct sight. With the door stationary at a visually verified endpoint, use Confirm Fully Closed before Open or Confirm Fully Open before Close. Confirmation lasts 15 seconds and is consumed on a request. Toggle and Push 1 use the same gate. All actions pulse the same relay. Confirmation is a user assertion, not a second sensor. Hubitat commands can be invoked by apps. Disable control after testing.
+
+The driver checks configuration and input again, requires relay off and blocks further pulses for 45 seconds. This lock applies only to this driver instance. A timeout never retries a pulse. Acknowledgment indicates a relay request, not movement. Opening and closing are estimates. Open means the closed limit has released, including partial travel. An unsuccessful close reconciles to open or unknown after 45 seconds. An invalid reading sets door and position unknown while retaining historical contact. Inspect the door before any further command. Initialize cancels estimated motion, keeps the cooldown and reads the contact again.
