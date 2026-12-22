@@ -97,5 +97,36 @@ assert sent.size()==4 && trace.last()=='disconnect'
 prefs.topicOverride='invalid/#'
 d.sendMqttOff()
 assert values.mqttStatus=='invalid topic' && attempts==6
+reject=false
+prefs.topicOverride='test/hybrid'
+prefs.autoOff=5
+['all':['on','off','off'], 'on':['on'], 'off':['off','off'],
+ 'manual':[], 'explicit':['on','off']].each { mode, expected ->
+    prefs.mqttMode=mode
+    sent.clear()
+    d.updated()
+    d.on()
+    assert values.switch=='on' && values.contact=='open' && jobs.autoOffDue==5
+    clock+=5000
+    d.autoOffDue()
+    assert values.switch=='off' && values.contact=='closed'
+    if (mode=='explicit') assert sent*.last()==['on']
+    d.off()
+    assert sent*.last()==expected
+    d.sendMqttOn()
+    assert values.switch=='off' && values.contact=='closed' && !jobs.autoOffDue
+    d.sendMqttOff()
+    assert sent*.last()==expected+['on','off']
+}
+prefs.mqttEnabled=false
+prefs.mqttMode='all'
+sent.clear()
+d.updated()
+d.on()
+d.sendMqttOff()
+assert values.contact=='open' && jobs.autoOffDue==5
+d.off()
+d.sendMqttOn()
+assert !sent && values.contact=='closed'
 d.uninstalled()
 assert jobs.isEmpty() && !connected

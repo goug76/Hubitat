@@ -44,6 +44,10 @@ metadata {
         input name:'autoOff',type:'number',title:'Auto off (seconds)',range:'0..86400',defaultValue:0,
             description:'Zero disables auto-off. Each On restarts the timer.'
         input name:'mqttEnabled',type:'bool',title:'Publish MQTT commands',defaultValue:false
+        input name:'mqttMode',type:'enum',title:'MQTT publishing mode',defaultValue:'all',
+            options:['all':'All commands','on':'On commands only','off':'Off commands only',
+                     'manual':'Manual only (Send MQTT buttons)','explicit':'Exclude automatic Off'],
+            description:'Filters switch commands only. Send MQTT On and Off work in every mode when MQTT is enabled.'
         input name:'mqttBroker',type:'text',title:'Broker host and port',required:false,
             description:'host:1883 or ssl://host:8883. Plain TCP is unencrypted.'
         input name:'mqttUsername',type:'text',title:'MQTT username',required:false
@@ -58,7 +62,7 @@ metadata {
 
 boolean glIsDriver() { true }
 def glLogOwner() { device }
-String glComponentVersion() { '0.1.2' }
+String glComponentVersion() { '0.2.0' }
 
 void installed() { initialize() }
 void updated() { initialize() }
@@ -121,20 +125,29 @@ void refresh() {
 void autoOffDue() {
     if (state.offAt == null) return
     if (now() < (state.offAt as long)) { scheduleOff(); return }
-    off()
+    turnOff(true)
 }
 
 void on() {
     state.onSince = now()
     updatePair(true)
     scheduleOff()
-    sendMqttOn()
+    publishSwitch('on',false)
 }
 
-void off() {
+void off() { turnOff(false) }
+
+private void turnOff(boolean automatic) {
     stopTimer()
     updatePair(false)
-    sendMqttOff()
+    publishSwitch('off',automatic)
+}
+
+private void publishSwitch(String payload, boolean automatic) {
+    String mode = settings.mqttMode ?: 'all'
+    if (mode == 'all' || mode == payload || (mode == 'explicit' && !automatic)) {
+        publishCommand(payload)
+    }
 }
 
 void sendMqttOn() { publishCommand('on') }
