@@ -9,3 +9,11 @@ This development driver observes a single closed-position reed. Open means the c
 5. Check for interruptions in the original driver. If observed, disable live events on the monitor.
 
 Health counts consecutive failed status reads. Three failures indicate offline. A failed read retains the last contact and marks it stale. A valid input clears the failure count. Relay-only messages do not refresh the contact. This test does not validate motion controls or authorize unattended operation.
+
+## 0.2.0 recovery checks
+
+Update the existing monitor code and initialize. The first reading establishes a baseline. Changing the address or inversion starts a new history. Last Contact Change records when the hub observed a transition, which may be later than physical movement. HTTP confirmation updates Report Source while preserving the transition time and source.
+
+Door Position is closed, not closed, or unknown. A failed HTTP read or silence exceeding the poll interval plus 15 seconds makes position unknown. Contact retains its last value. The next valid reading restores position even if contact is unchanged. Health counts failed reads separately.
+
+After a normal contact change, note the change fields, press Refresh, and verify only the report fields advance. Initialize again with the door stationary and confirm the history survives. Leave the working opener unchanged.

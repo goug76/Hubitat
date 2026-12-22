@@ -10,6 +10,11 @@ metadata {
         attribute 'inputState', 'string'
         attribute 'relay', 'string'
         attribute 'lastReport', 'string'
+        attribute 'doorPosition', 'enum', ['closed','not closed','unknown']
+        attribute 'lastContactChange', 'string'
+        attribute 'lastContactChangeSource', 'string'
+        attribute 'lastWebSocketReport', 'string'
+        attribute 'lastHttpReport', 'string'
         attribute 'reportSource', 'string'
         attribute 'reportStatus', 'string'
         attribute 'webSocketStatus', 'string'
@@ -36,7 +41,7 @@ metadata {
 
 boolean glIsDriver() { true }
 def glLogOwner() { device }
-String glComponentVersion() { '0.1.0' }
+String glComponentVersion() { '0.2.0' }
 void installed() { initialize() }
 void updated() { initialize() }
 void uninstalled() {
@@ -48,7 +53,8 @@ void uninstalled() {
 void initialize() {
     uninstalled()
     glInitLogging()
-    glHealthInitialize()
+    state.connected = false
+    sendEvent(name:'doorPosition', value:'unknown')
     sendEvent(name:'driverVersion', value:glComponentVersion())
     sendEvent(name:'webSocketStatus', value:'disconnected')
     sendEvent(name:'reportStatus', value:'unknown')
@@ -58,7 +64,16 @@ void initialize() {
         return
     }
     state.live = settings.enableLiveEvents != false
-    state.connected = false
+    glHealthInitialize()
+    boolean inverted = settings.invertDoor == true
+    if (state.monitorHost != settings.ipAddress || state.monitorInvert != inverted) {
+        state.monitorHost = settings.ipAddress
+        state.monitorInvert = inverted
+        state.remove('lastContact')
+        ['lastContactChange','lastContactChangeSource','lastWebSocketReport','lastHttpReport'].each {
+            sendEvent(name:it, value:'None yet')
+        }
+    }
     poll()
 }
 
@@ -72,15 +87,33 @@ void poll() {
     } catch (Exception ignored) {
         glLogWarn('Live connection unavailable. Retrying on next poll.')
     } finally {
-        int delay = settings.pollInterval in ['30','60','300'] ? settings.pollInterval.toInteger() : 60
-        runIn(delay, 'poll', [overwrite:true])
+        runIn(pollSeconds(), 'poll', [overwrite:true])
     }
+}
+
+private int pollSeconds() {
+    return settings.pollInterval in ['30','60','300'] ? settings.pollInterval.toInteger() : 60
+}
+
+void expireReport() {
+    if (state.lastValidMs == null) return
+    long remaining = (state.lastValidMs as long) + (pollSeconds() + 15) * 1000L - now()
+    if (remaining > 0) {
+        runIn((int)Math.ceil(remaining / 1000.0d), 'expireReport', [overwrite:true])
+    } else {
+        markStale()
+    }
+}
+
+private void markStale() {
+    sendEvent(name:'doorPosition', value:'unknown')
+    sendEvent(name:'reportStatus', value:'stale')
 }
 
 void refresh() {
     if (!glShellyHost(settings.ipAddress as String)) return
     if (!observe(glShellyStatus(settings.ipAddress), 'HTTP')) {
-        sendEvent(name:'reportStatus', value:'stale')
+        markStale()
         glHealthFailure()
         glLogDebug('No valid input reading. Retaining previous contact.')
     }
@@ -117,13 +150,25 @@ private boolean observe(Map packet, String source) {
     if (!(reed instanceof Map) || !(reed.state instanceof Boolean)) return false
     String contact = reed.state != (settings.invertDoor == true) ? 'closed' : 'open'
     sendEvent(name:'inputState', value:reed.state ? 'on' : 'off')
+    long stamp = now()
+    String time = glFormatTimestamp(stamp)
+    state.lastValidMs = stamp
+    runIn(pollSeconds() + 15, 'expireReport', [overwrite:true])
+    sendEvent(name:source == 'HTTP' ? 'lastHttpReport' : 'lastWebSocketReport', value:time)
+    if (state.lastContact != null && state.lastContact != contact) {
+        sendEvent(name:'lastContactChange', value:time)
+        sendEvent(name:'lastContactChangeSource', value:source)
+    }
+    state.lastContact = contact
+    // Reconcile even if the last known contact survived a communication failure.
+    sendEvent(name:'doorPosition', value:contact == 'closed' ? 'closed' : 'not closed')
     if (device.currentValue('contact') != contact) {
         sendEvent(name:'contact', value:contact)
         glLogInfo("Contact is ${contact}")
     }
     sendEvent(name:'reportStatus', value:'current')
     sendEvent(name:'reportSource', value:source)
-    sendEvent(name:'lastReport', value:glFormatTimestamp(now()))
+    sendEvent(name:'lastReport', value:time)
     glHealthSuccess()
     return true
 }
