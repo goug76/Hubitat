@@ -2,10 +2,11 @@
 library(name:'MqttPublisher', namespace:'gouglabs', author:'John Goughenour',
     description:'Optional short-lived MQTT command publisher for Hubitat drivers')
 
-String glMqttPublisherVersion() { '0.1.0' }
+String glMqttPublisherVersion() { '0.1.1' }
 
 private void glMqttStatus(String status) {
-    if (device.currentValue('mqttStatus') != status) sendEvent(name:'mqttStatus',value:status)
+    // A connect and publish can finish in the same Hubitat invocation.
+    sendEvent(name:'mqttStatus',value:status)
 }
 
 private String glBrokerUri() {
@@ -23,7 +24,7 @@ void glMqttStop() {
     state.remove('glMqttDeadline')
     state.remove('glMqttIdleAt')
     try {
-        if (interfaces.mqtt.isConnected()) interfaces.mqtt.disconnect()
+        interfaces.mqtt.disconnect()
     } catch (Exception ignored) {
         glLogDebug('MQTT disconnect unavailable')
     }
@@ -43,8 +44,17 @@ private void glMqttFail(String reason) {
 void glMqttTimeout() {
     if (!state.glMqttDeadline) return
     long left = (state.glMqttDeadline as long) - now()
-    if (left <= 0) glMqttFail('connection timeout')
-    else runIn((int)Math.ceil(left / 1000.0d),'glMqttTimeout',[overwrite:true])
+    if (left <= 0) { glMqttFail('connection timeout'); return }
+    try {
+        if (interfaces.mqtt.isConnected()) {
+            glLogDebug('MQTT ready on scheduled check')
+            glMqttFlush()
+        } else {
+            runIn(1,'glMqttTimeout',[overwrite:true])
+        }
+    } catch (Exception ignored) {
+        glMqttFail('status unavailable')
+    }
 }
 
 void glMqttIdle() {
@@ -76,13 +86,17 @@ void glMqttPublish(String topic, String payload) {
         if (interfaces.mqtt.isConnected()) { glMqttFlush(); return }
         if (state.glMqttDeadline) return
         state.glMqttDeadline = now() + 10000L
-        runIn(10,'glMqttTimeout',[overwrite:true])
+        runIn(1,'glMqttTimeout',[overwrite:true])
         glMqttStatus('connecting')
         String client = location.hub.name.toLowerCase().replace(' ','_') + '_' + device.getDeviceNetworkId()
+        glLogDebug('MQTT starting connection')
         interfaces.mqtt.connect(uri,client,settings.mqttUsername ?: null,settings.mqttPassword ?: null)
-        if (interfaces.mqtt.isConnected()) glMqttFlush()
-    } catch (Exception ignored) {
-        glMqttFail('connection failed')
+        if (state.glMqttPending && interfaces.mqtt.isConnected()) {
+            glLogDebug('MQTT ready on connect return')
+            glMqttFlush()
+        } else if (state.glMqttPending) glLogDebug('MQTT awaiting callback or scheduled check')
+    } catch (Exception failure) {
+        glMqttFail(glMqttReason(failure.message))
     }
 }
 
@@ -98,6 +112,7 @@ private void glMqttFlush() {
     unschedule('glMqttTimeout')
     try {
         pending.each { item -> interfaces.mqtt.publish(item.topic, item.payload, 2, false) }
+        glLogDebug("MQTT submitted ${pending.size()} message(s)")
         glMqttStatus('submitted')
         state.glMqttIdleAt = now() + 15000L
         runIn(15,'glMqttIdle',[overwrite:true])
@@ -106,14 +121,32 @@ private void glMqttFlush() {
     }
 }
 
-void mqttClientStatus(String message) {
+// Return fixed strings only. Broker messages and exceptions may include credentials.
+private String glMqttReason(String message) {
+    String reason = (message ?: '').toLowerCase()
+    if (reason.contains('not authorized') || reason.contains('not authorised') ||
+        reason.contains('authentication') || reason.contains('password')) return 'authentication rejected'
+    if (reason.contains('identifier rejected')) return 'client ID rejected'
+    if (reason.contains('handshake') || reason.contains('certificate')) return 'TLS error'
+    if (reason.contains('unknownhost') || reason.contains('unknown host')) return 'host lookup failed'
+    if (reason.contains('refused')) return 'connection refused'
+    if (reason.contains('connection lost')) return 'connection lost'
+    return 'connection failed'
+}
+
+void mqttClientStatus(message) {
     try {
+        String status = message?.toString() ?: ''
         if (!state.glMqttPending && !state.glMqttIdleAt) {
             if (interfaces.mqtt.isConnected()) interfaces.mqtt.disconnect()
             return
         }
-        if (interfaces.mqtt.isConnected()) glMqttFlush()
-        else if (message?.contains('Error')) glMqttFail('connection lost')
+        if (status.contains('Connection succeeded') && state.glMqttPending) {
+            // The explicit success callback can lead the isConnected flag.
+            glLogDebug('MQTT ready on success callback')
+            glMqttFlush()
+        } else if (interfaces.mqtt.isConnected()) glMqttFlush()
+        else if (status.toLowerCase().contains('error')) glMqttFail(glMqttReason(status))
     } catch (Exception ignored) {
         glMqttFail('status unavailable')
     }

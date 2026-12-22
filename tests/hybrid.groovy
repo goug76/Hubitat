@@ -1,6 +1,6 @@
 long clock=100000L
 def values=[:], memory=[:], prefs=[autoOff:5], jobs=[:], messages=[], sent=[], events=[]
-boolean connected=false, fail=false, immediate=false
+boolean staleFlag=false, connected=false, fail=false, immediate=false
 int attempts=0
 def virtual=[displayName:'Good Night',getDeviceNetworkId:{'test'},currentValue:{ values[it] }]
 def ctx=new Binding([
@@ -11,7 +11,7 @@ def ctx=new Binding([
     runIn:{ delay,k,o -> jobs[k]=delay },
     log:['info','debug','warn','error'].collectEntries { level -> [(level):{ m -> messages << m.toString() }] },
     interfaces:[mqtt:[
-        isConnected:{ connected },
+        isConnected:{ connected && !staleFlag },
         connect:{ host,id,user,pw ->
             attempts++
             assert host=='tcp://broker.test:1883' && id=='test_hub_test'
@@ -96,5 +96,42 @@ assert sent.last()==['test/hybrid','on'] && values.switch=='off'
 prefs.topicOverride='invalid/#'
 d.sendMqttOff()
 assert sent.size()==5 && values.mqttStatus=='invalid topic'
+// Delayed readiness without callback: publish once, even after duplicate callbacks.
+prefs.topicOverride='test/hybrid'
+immediate=false
+d.updated()
+d.sendMqttOn()
+assert jobs.glMqttTimeout==1
+clock+=1000
+d.glMqttTimeout()
+assert sent.size()==5
+connected=true
+clock+=1000
+d.glMqttTimeout()
+d.mqttClientStatus('Status: Connection succeeded')
+d.glMqttTimeout()
+assert sent.size()==6 && !jobs.glMqttTimeout && values.mqttStatus=='submitted'
+// Callback before flag visibility, with auto-off queued behind on.
+d.initialize()
+staleFlag=true
+d.on()
+clock+=2000
+d.autoOffDue()
+connected=true
+d.mqttClientStatus('Status: Connection succeeded')
+d.mqttClientStatus('Status: Connection succeeded')
+staleFlag=false
+assert sent[-2..-1]*.last()==['on','off'] && sent.size()==8
+assert values.switch=='off' && !jobs.glMqttTimeout
+d.initialize()
+d.sendMqttOn()
+d.mqttClientStatus('Error: Not authorized private-value')
+assert values.mqttStatus=='authentication rejected' && !messages.join().contains('private-value')
+assert !jobs.glMqttTimeout && !memory.glMqttPending
+d.sendMqttOn()
+clock+=10001
+connected=true
+d.glMqttTimeout()
+assert sent.size()==8 && values.mqttStatus=='connection timeout'
 d.uninstalled()
 assert jobs.isEmpty() && !connected
