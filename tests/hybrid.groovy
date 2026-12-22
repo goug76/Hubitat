@@ -1,6 +1,7 @@
 long clock=100000L
 def values=[:], memory=[:], prefs=[autoOff:5], jobs=[:], messages=[], sent=[], events=[]
-boolean staleFlag=false, connected=false, fail=false, immediate=false
+boolean connected=false, fail=false, reject=false
+def trace=[]
 int attempts=0
 def virtual=[displayName:'Good Night',getDeviceNetworkId:{'test'},currentValue:{ values[it] }]
 def ctx=new Binding([
@@ -11,17 +12,22 @@ def ctx=new Binding([
     runIn:{ delay,k,o -> jobs[k]=delay },
     log:['info','debug','warn','error'].collectEntries { level -> [(level):{ m -> messages << m.toString() }] },
     interfaces:[mqtt:[
-        isConnected:{ connected && !staleFlag },
+        isConnected:{ throw new AssertionError() },
         connect:{ host,id,user,pw ->
+            trace << 'connect'
             attempts++
+            assert user=='tester' && pw=='private-value'
             assert host=='tcp://broker.test:1883' && id=='test_hub_test'
             if(fail) throw new IOException('private-value')
-            connected=immediate
+            connected=true; return null
         },
-        disconnect:{ connected=false },
+        disconnect:{ trace << 'disconnect'; connected=false },
         publish:{ topic,body,qos,retain ->
             assert connected && qos==2 && !retain
+            trace << 'publish'
+            if(reject) throw new IOException('private-value')
             sent << [topic,body]
+            return null
         }
     ]]
 ])
@@ -56,82 +62,40 @@ d.on()
 values.contact='closed'
 d.refresh()
 assert values.contact=='open' && !jobs.autoOffDue
-prefs.putAll([mqttEnabled:true,mqttBroker:'broker.test:1883',mqttPassword:'private-value'])
+
+prefs.putAll([mqttEnabled:true,mqttBroker:'broker.test:1883',mqttUsername:'tester',mqttPassword:'private-value',debugEnabled:true])
+memory.glMqttPending=[[topic:'old',payload:'on']]
+jobs.glMqttTimeout=1
 d.updated()
-assert attempts==0 && values.switch=='on'
+assert attempts==0 && !memory.glMqttPending && !jobs.glMqttTimeout
+trace.clear()
+// No callback or isConnected flag available. Both commands must still submit.
 d.sendMqttOff()
 d.sendMqttOn()
-assert attempts==1 && values.mqttStatus=='connecting' && sent.empty && values.switch=='on'
-connected=true
-d.mqttClientStatus('Status: Connection succeeded')
-d.mqttClientStatus('Status: Connection succeeded')
+assert trace==['connect','publish','disconnect']*2
 assert sent==[['cmnd/good_night','off'],['cmnd/good_night','on']]
+assert values.mqttStatus=='submitted' && !connected && values.switch=='on'
+d.mqttClientStatus('Status: Connection succeeded')
+d.mqttClientStatus('Error: Not authorized private-value')
+assert sent.size()==2 && messages.any{it.contains('authentication rejected')}
 prefs.autoOff=2
+prefs.topicOverride='test/hybrid'
 d.on()
 clock+=2000
 d.autoOffDue()
-assert sent*.last()==['off','on','on','off'] && values.contact=='closed'
-clock+=15000
-d.glMqttIdle()
-assert !connected && values.mqttStatus=='idle'
-d.sendMqttOn()
-clock+=11000
-d.glMqttTimeout()
-connected=true
-d.mqttClientStatus('Status: Connection succeeded')
-assert sent.size()==4 && !connected
+assert sent[-2..-1]==[['test/hybrid','on'],['test/hybrid','off']] && values.contact=='closed'
 fail=true
 d.on()
 assert values.mqttStatus=='connection failed' && values.contact=='open' && jobs.autoOffDue==2
-assert !messages.join().contains('private-value') && !memory.toString().contains('private-value')
-clock+=3000
-d.initialize()
-assert values.contact=='closed' && sent.size()==4
 fail=false
-immediate=true
-prefs.topicOverride='test/hybrid'
-d.updated()
-d.sendMqttOn()
-assert sent.last()==['test/hybrid','on'] && values.switch=='off'
-prefs.topicOverride='invalid/#'
-d.sendMqttOff()
-assert sent.size()==5 && values.mqttStatus=='invalid topic'
-// Delayed readiness without callback: publish once, even after duplicate callbacks.
-prefs.topicOverride='test/hybrid'
-immediate=false
-d.updated()
-d.sendMqttOn()
-assert jobs.glMqttTimeout==1
-clock+=1000
-d.glMqttTimeout()
-assert sent.size()==5
-connected=true
-clock+=1000
-d.glMqttTimeout()
-d.mqttClientStatus('Status: Connection succeeded')
-d.glMqttTimeout()
-assert sent.size()==6 && !jobs.glMqttTimeout && values.mqttStatus=='submitted'
-// Callback before flag visibility, with auto-off queued behind on.
-d.initialize()
-staleFlag=true
-d.on()
+reject=true
 clock+=2000
 d.autoOffDue()
-connected=true
-d.mqttClientStatus('Status: Connection succeeded')
-d.mqttClientStatus('Status: Connection succeeded')
-staleFlag=false
-assert sent[-2..-1]*.last()==['on','off'] && sent.size()==8
-assert values.switch=='off' && !jobs.glMqttTimeout
-d.initialize()
-d.sendMqttOn()
-d.mqttClientStatus('Error: Not authorized private-value')
-assert values.mqttStatus=='authentication rejected' && !messages.join().contains('private-value')
-assert !jobs.glMqttTimeout && !memory.glMqttPending
-d.sendMqttOn()
-clock+=10001
-connected=true
-d.glMqttTimeout()
-assert sent.size()==8 && values.mqttStatus=='connection timeout'
+assert values.mqttStatus=='publish failed' && values.contact=='closed' && !connected
+assert !messages.join().contains('private-value') && !memory.toString().contains('private-value')
+assert sent.size()==4 && trace.last()=='disconnect'
+prefs.topicOverride='invalid/#'
+d.sendMqttOff()
+assert values.mqttStatus=='invalid topic' && attempts==6
 d.uninstalled()
 assert jobs.isEmpty() && !connected

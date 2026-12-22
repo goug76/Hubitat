@@ -1,4 +1,4 @@
-# Goug Labs Virtual Hybrid Contact Switch 0.1.1
+# Goug Labs Virtual Hybrid Contact Switch 0.1.2
 
 A virtual command device for Hubitat. On sets switch on and contact open. Off sets switch off and contact closed. These values represent the virtual device only. Do not use them as physical door feedback or authorization.
 
@@ -23,12 +23,12 @@ Leave publishing disabled unless needed. A broker address alone does not opt in.
 | Send MQTT Off | unchanged | off |
 | Initialize, Refresh, save | reconcile locally | none |
 
-The original topic convention is cmnd/ plus the lowercase display name with each space replaced by an underscore. Good Night becomes cmnd/good_night. Set the full topic override to preserve an old topic across label changes. Explicit repeated commands publish again. Local state changes are deduplicated. Payloads use QoS 2 without retention. Submitted means the hub accepted a publish call. Verify actual receipt with a subscriber.
+The original topic convention is cmnd/ plus the lowercase display name with each space replaced by an underscore. Good Night becomes cmnd/good_night. Set the full topic override to preserve an old topic across label changes. Explicit repeated commands publish again. Local state changes are deduplicated. Payloads use QoS 2 without retention. Submitted means the publish call returned without a detected failure. Verify actual receipt with a subscriber.
 
 Before migration check Home Assistant automation triggers, scripts, Node-RED flows and Rule Machine actions for the exact old topics or sendMqttOn/sendMqttOff. Keep live integrations on the original until tested. Never assign both devices the same live command topic during testing.
 
-### Connection checks in 0.1.1
+### Direct MQTT publishing in 0.1.2
 
-During a pending connection the driver checks readiness once per second for up to ten seconds. The explicit success callback can also release the queue. Neither path retries a publish. Debug logs identify the readiness path without exposing the broker address or raw messages. Connection timeout means the driver expired pending commands, not that the broker necessarily rejected them.
+Initialize once after import to discard old pending state and timers. Each command connects, publishes once and disconnects immediately. There is no readiness gate, queue or 15-second idle wait. MQTT Status retains the most recent submission result. Callbacks are diagnostic only. A successful return cannot prove broker delivery.
 
-To test after upgrading, initialize and subscribe to an isolated topic. Use Send MQTT On once, verify one lowercase on with the listener and wait 15 seconds for idle. Then use On with a five-second auto-off. Expect one on followed by one off.
+Subscribe to an isolated topic before clicking Send MQTT On once. Verify one lowercase on at the listener. If missing, compare the broker and credentials with the working instance locally and check broker logs for authentication, client ID and publish permissions on the test topic. Never share passwords.
