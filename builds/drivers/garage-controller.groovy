@@ -25,7 +25,7 @@ metadata {
         attribute 'inputState', 'string'
         attribute 'relay', 'string'
         attribute 'lastReport', 'string'
-        attribute 'doorPosition', 'enum', ['closed','not closed','unknown']
+        attribute 'doorPosition', 'enum', ['open','not open','closed','not closed','unknown']
         attribute 'lastContactChange', 'string'
         attribute 'lastContactChangeSource', 'string'
         attribute 'lastWebSocketReport', 'string'
@@ -39,6 +39,12 @@ metadata {
         attribute 'lastFailedCommunication', 'string'
     }
     preferences {
+        input name:'reedPosition', type:'enum', title:'Reed switch position', required:true,
+            options:['open':'Fully open','closed':'Fully closed'],
+            description:'Select where the magnet aligns. Contact describes the electrical input only.'
+        input name:'openSeconds', type:'number', title:'Opening travel time (seconds)', range:'1..120', defaultValue:11
+        input name:'closeSeconds', type:'number', title:'Closing travel time (seconds)', range:'1..120', defaultValue:11
+        input name:'bufferSeconds', type:'number', title:'Movement timeout buffer (seconds)', range:'1..30', defaultValue:5
         input name:'enableControl', type:'bool', title:'Allow supervised one-shot control', defaultValue:false,
             description:'Visually verify the door is stationary at an endpoint and the path is clear before confirming. No unattended operation.'
         input name:'ipAddress', type:'text', title:'Shelly private IPv4 address', required:true
@@ -53,7 +59,7 @@ metadata {
 
 boolean glIsDriver() { true }
 def glLogOwner() { device }
-String glComponentVersion() { '0.1.0' }
+String glComponentVersion() { '0.2.0' }
 void installed() { initialize() }
 void updated() { initialize() }
 void uninstalled() {
@@ -66,10 +72,10 @@ void initialize() {
     uninstalled()
     glInitLogging()
     disarm()
-    state.remove('motion')
+    if (state.motion) result('tracking interrupted - verify position')
+    clearTravel()
     state.remove('probeAt')
     sendEvent(name:'door',value:'unknown')
-    sendEvent(name:'configurationStatus',value:'unchecked')
     sendEvent(name:'numberOfButtons',value:1)
     state.connected = false
     sendEvent(name:'doorPosition', value:'unknown')
@@ -77,6 +83,7 @@ void initialize() {
     sendEvent(name:'webSocketStatus', value:'disconnected')
     sendEvent(name:'reportStatus', value:'unknown')
     if (!glShellyHost(settings.ipAddress as String)) {
+        sendEvent(name:'configurationStatus',value:'address required')
         glHealthReset()
         glLogWarn('Enter a private IPv4 address and save preferences.')
         return
@@ -84,7 +91,8 @@ void initialize() {
     state.live = settings.enableLiveEvents != false
     glHealthInitialize()
     boolean inverted = settings.invertDoor == true
-    if (state.monitorHost != settings.ipAddress || state.monitorInvert != inverted) {
+    if (state.monitorHost != settings.ipAddress || state.monitorInvert != inverted || state.limit != settings.reedPosition) {
+        state.limit = settings.reedPosition
         state.monitorHost = settings.ipAddress
         state.monitorInvert = inverted
         state.remove('lastContact')
@@ -123,7 +131,8 @@ void expireReport() {
 
 private void markStale() {
     disarm()
-    state.remove('motion')
+    if (state.motion) result('tracking interrupted - verify position')
+    clearTravel()
     sendEvent(name:'door',value:'unknown')
     sendEvent(name:'doorPosition', value:'unknown')
     sendEvent(name:'reportStatus', value:'stale')
@@ -162,6 +171,8 @@ void parse(String raw) {
     else if (observe(packet, 'WebSocket')) {
         state.remove('probeAt')
         state.retries = 0
+        // A valid live report postpones the next probe. Keep the 10s response deadline.
+        runIn(60,'socketWatch',[overwrite:true])
     }
 }
 
@@ -195,7 +206,7 @@ private boolean observe(Map packet, String source) {
     state.lastContact = contact
     reconcile(contact)
     // Reconcile even if the last known contact survived a communication failure.
-    sendEvent(name:'doorPosition', value:contact == 'closed' ? 'closed' : 'not closed')
+
     if (device.currentValue('contact') != contact) {
         sendEvent(name:'contact', value:contact)
         glLogInfo("Contact is ${contact}")
@@ -249,6 +260,7 @@ private boolean validateConfig() {
     def sw = cfg?.get('switch:0')
     def reed = cfg?.get('input:0')
     List issues = []
+    if (!(settings.reedPosition in ['open','closed'])) issues << 'select reed position'
     if (!cfg || cfg.error || !(sw instanceof Map) || !(reed instanceof Map)) issues << 'configuration unavailable'
     else {
         if (reed.type != 'switch' || reed.enable != true) issues << 'input must be enabled switch'
@@ -322,8 +334,10 @@ private void requestPulse(String endpoint, boolean button) {
         return
     }
     // A missing response can mean the opener already moved. Never resend.
-    state.blockUntil = now() + 45000L
-    runIn(45,'finishTravel',[overwrite:true])
+    int travel = Math.max(1, Math.min(120, ((endpoint == 'closed' ? settings.openSeconds : settings.closeSeconds) ?: 11) as int))
+    int buffer = Math.max(1, Math.min(30, (settings.bufferSeconds ?: 5) as int))
+    int timeout = travel + buffer
+    state.blockUntil = now() + Math.max(45, timeout) * 1000L
     runIn(3,'refresh',[overwrite:true])
     boolean accepted = false
     try {
@@ -343,24 +357,63 @@ private void requestPulse(String endpoint, boolean button) {
         return
     }
     state.motion = endpoint == 'closed' ? 'opening' : 'closing'
+    state.departed = false
+    state.travelUntil = now() + timeout * 1000L
+    state.blockUntil = now() + Math.max(45, timeout) * 1000L
+    runIn(timeout,'finishTravel',[overwrite:true])
     sendEvent(name:'door',value:state.motion)
-    result('pulse acknowledged - movement unverified')
+    result("${state.motion} requested - awaiting input")
     if (button) sendEvent(name:'pushed',value:1,isStateChange:true)
 }
 
+private void clearTravel() {
+    state.remove('motion')
+    state.remove('travelUntil')
+    state.remove('departed')
+    state.remove('watchReturn')
+    unschedule('finishTravel')
+}
+
+// With normal polarity, off maps to open and on to closed. Only the
+// selected limit is evidence of arrival. The other input is ambiguous.
 private void reconcile(String contact) {
-    if (state.motion && (!lockedOut() || (state.motion == 'closing' && contact == 'closed') ||
-        (state.motion == 'opening' && contact == 'open'))) state.remove('motion')
-    // Standard open means the closed limit is released, including partial travel.
-    sendEvent(name:'door',value:state.motion ?: contact)
+    String limit = settings.reedPosition
+    if (!(limit in ['open','closed'])) {
+        sendEvent(name:'doorPosition',value:'unknown')
+        sendEvent(name:'door',value:'unknown')
+        return
+    }
+    boolean atLimit = contact == limit
+    sendEvent(name:'doorPosition',value:atLimit ? limit : "not ${limit}")
+    if (state.motion) {
+        String target = state.motion == 'opening' ? 'open' : 'closed'
+        if (!atLimit) state.departed = true
+        if (atLimit && target == limit) {
+            clearTravel()
+            result("${limit} limit confirmed")
+        } else if (atLimit && state.departed) {
+            clearTravel()
+            result("returned to ${limit} limit - check door")
+        } else if (now() >= (state.travelUntil as long)) {
+            boolean watch = state.departed && target != limit
+            clearTravel()
+            state.watchReturn = watch
+            result(atLimit ? "still at ${limit} limit" : "${target} unconfirmed - check door")
+        }
+    } else if (state.watchReturn && atLimit) {
+        state.remove('watchReturn')
+        if (lockedOut()) result("returned to ${limit} limit - check door")
+    }
+    sendEvent(name:'door',value:state.motion ?: (atLimit ? limit : 'unknown'))
 }
 
 void finishTravel() {
-    if (lockedOut()) {
-        runIn(1,'finishTravel',[overwrite:true])
+    if (!state.motion) return
+    long remaining = (state.travelUntil as long) - now()
+    if (remaining > 0) {
+        runIn((int)Math.ceil(remaining / 1000.0d),'finishTravel',[overwrite:true])
         return
     }
-    state.remove('motion')
     refresh()
 }
 

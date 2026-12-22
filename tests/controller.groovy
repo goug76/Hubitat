@@ -27,12 +27,22 @@ def ctx=new Binding([
 def d=new GroovyShell(ctx).parse(new File('builds/drivers/garage-controller.groovy').text)
 d.run()
 d.initialize()
+assert values.door=='unknown' && values.configurationStatus.contains('select reed')
+prefs.enableControl=true
+d.confirmFullyClosed()
+d.open()
+assert posts.empty
+prefs.enableControl=false
+prefs.reedPosition='closed'
+sockets.clear()
+d.updated()
 assert values.door=='closed' && values.configurationStatus=='verified' && sockets.size()==1
 d.confirmFullyClosed()
 d.open()
 assert posts.empty && values.controlStatus=='disabled'
 d.webSocketStatus('status: open')
 d.parse('{"id":1,"result":{"input:0":{"state":true}}}')
+assert jobs.socketWatch==60
 d.socketWatch()
 assert jobs.socketWatch==10
 d.socketWatch()
@@ -67,14 +77,14 @@ d.open()
 assert posts.size()==1
 reed.state=false
 d.refresh()
-assert values.door=='open' && values.doorPosition=='not closed'
+assert values.door=='opening' && values.doorPosition=='not closed'
 clock+=46000
 d.confirmFullyOpen()
 d.close()
 assert values.door=='closing'
 clock+=46000
 d.finishTravel()
-assert values.door=='open' && posts.size()==2
+assert values.door=='unknown' && posts.size()==2
 d.confirmFullyOpen()
 d.push(1)
 assert values.pushed==1 && posts.size()==3
@@ -90,5 +100,62 @@ d.initialize()
 d.confirmFullyClosed()
 d.open()
 assert posts.size()==4
+// Fully open limit, normal input polarity. On cannot prove closure.
+clock+=46000
+lost=false
+prefs.reedPosition='open'
+d.updated()
+assert values.door=='unknown' && values.doorPosition=='not open'
+d.confirmFullyClosed()
+d.open()
+assert jobs.finishTravel==16
+clock+=11000
+reed.state=false
+d.refresh()
+assert values.door=='open' && values.commandResult=='open limit confirmed'
+clock+=35000
+d.confirmFullyOpen()
+d.close()
+d.refresh()
+assert values.door=='closing'
+reed.state=true
+clock+=300
+d.refresh()
+assert values.door=='closing' && values.doorPosition=='not open'
+clock+=9000
+reed.state=false
+d.webSocketStatus('status: open')
+d.parse('{"method":"NotifyStatus","params":{"input:0":{"state":false}}}')
+assert values.door=='open' && values.commandResult.contains('returned')
+assert !jobs.finishTravel && posts.size()==6
+d.confirmFullyOpen()
+d.close()
+assert posts.size()==6
+clock+=46000
+d.confirmFullyOpen()
+d.close()
+reed.state=true
+clock+=16000
+d.finishTravel()
+assert values.door=='unknown' && values.commandResult.contains('closed unconfirmed')
+clock+=5000
+reed.state=false
+d.refresh()
+assert values.door=='open' && values.commandResult.contains('returned')
+assert posts.size()==7
+clock+=46000
+prefs.closeSeconds=52
+prefs.bufferSeconds=8
+d.confirmFullyOpen()
+d.close()
+assert jobs.finishTravel==60
+reed.state=true
+clock+=61000
+d.finishTravel()
+d.initialize()
+assert values.door=='unknown' && values.doorPosition=='not open'
+prefs.invertDoor=true
+d.updated()
+assert values.door=='open'
 d.uninstalled()
 assert jobs.isEmpty()
