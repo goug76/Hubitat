@@ -51,3 +51,4 @@ jobs:
         run: groovy tests/hpm.groovy
       - run: groovy tests/garage.groovy
       - run: groovy tests/controller.groovy
+      - run: groovy tests/hybrid.groovy

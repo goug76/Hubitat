@@ -46,3 +46,7 @@ Independent time, conversion and text helpers. No logging dependency.
 ### ShellyDiagnostics 0.1.0
 
 Include Http, ShellyRpc and Utilities with [ShellyDiagnostics](shellydiagnostics.groovy). Declare string firmwareVersion and uptime attributes and a numeric rssi attribute. Call glShellyFirmware(host) on configuration and glShellyMetrics(packet) on selected status snapshots. Missing optional telemetry does not establish sensor health. The library sends no device commands.
+
+### MqttPublisher 0.1.0
+
+Use [MqttPublisher](mqttpublisher.groovy) with Logging in a single-threaded driver that owns its MQTT connection. Declare mqttStatus and preferences mqttEnabled, mqttBroker, mqttUsername and mqttPassword. Call glMqttInitialize on setup, glMqttPublish(topic, payload) for short non-sensitive commands, and glMqttStop on uninstall. The library owns mqttClientStatus. Up to eight commands can wait in device state for ten seconds while connecting. Timeout, overflow, preference changes and initialization discard pending commands. No automatic retries. Disconnect after 15 idle seconds. Never use this queue for secrets or personal notification text.

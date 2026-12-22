@@ -5,6 +5,7 @@ import re
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = {
+    'drivers/virtual/hybrid-contact-switch.groovy': 'drivers/hybrid-contact-switch.groovy',
     'drivers/shelly/garage-controller.groovy': 'drivers/garage-controller.groovy',
     'drivers/shelly/garage-monitor.groovy': 'drivers/garage-monitor.groovy',
     'packages/development/hpm-test/source.groovy': 'drivers/hpm-test.groovy',
