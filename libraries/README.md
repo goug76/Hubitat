@@ -42,3 +42,7 @@ Independent time, conversion and text helpers. No logging dependency.
 ## Health 0.1.0
 
 [Source](health.groovy) · [Integration and simulation guide](../apps/device-health/)
+
+### ShellyDiagnostics 0.1.0
+
+Include Http, ShellyRpc and Utilities with [ShellyDiagnostics](shellydiagnostics.groovy). Declare string firmwareVersion and uptime attributes and a numeric rssi attribute. Call glShellyFirmware(host) on configuration and glShellyMetrics(packet) on selected status snapshots. Missing optional telemetry does not establish sensor health. The library sends no device commands.

@@ -8,6 +8,12 @@ metadata {
         capability 'PushableButton'
         capability 'Configuration'
         command 'toggle'
+        command 'resetStatistics'
+        attribute 'estimatedDoorPosition', 'enum', ['unknown','opening','closing','open','closed']
+        attribute 'positionConfidence', 'enum', ['confirmed','estimated','unverified']
+        attribute 'firmwareVersion', 'string'
+        attribute 'uptime', 'string'
+        attribute 'rssi', 'number'
         command 'confirmFullyOpen'
         command 'confirmFullyClosed'
         command 'disarm'
@@ -59,7 +65,7 @@ metadata {
 
 boolean glIsDriver() { true }
 def glLogOwner() { device }
-String glComponentVersion() { '0.2.0' }
+String glComponentVersion() { '0.3.0' }
 void installed() { initialize() }
 void updated() { initialize() }
 void uninstalled() {
@@ -74,15 +80,20 @@ void initialize() {
     disarm()
     if (state.motion) result('tracking interrupted - verify position')
     clearTravel()
+    displayEstimate('unknown','unverified')
     state.remove('probeAt')
+    state.remove('lastMetrics')
+    state.retries = 0
+    state.listening = false
     sendEvent(name:'door',value:'unknown')
     sendEvent(name:'numberOfButtons',value:1)
     state.connected = false
     sendEvent(name:'doorPosition', value:'unknown')
     sendEvent(name:'driverVersion', value:glComponentVersion())
-    sendEvent(name:'webSocketStatus', value:'disconnected')
+    if (settings.enableLiveEvents == false) sendEvent(name:'webSocketStatus',value:'disabled')
     sendEvent(name:'reportStatus', value:'unknown')
     if (!glShellyHost(settings.ipAddress as String)) {
+        sendEvent(name:'webSocketStatus',value:'disconnected')
         sendEvent(name:'configurationStatus',value:'address required')
         glHealthReset()
         glLogWarn('Enter a private IPv4 address and save preferences.')
@@ -96,6 +107,8 @@ void initialize() {
         state.monitorHost = settings.ipAddress
         state.monitorInvert = inverted
         state.remove('lastContact')
+        state.remove('httpTime')
+        state.remove('socketTime')
         ['lastContactChange','lastContactChangeSource','lastWebSocketReport','lastHttpReport'].each {
             sendEvent(name:it, value:'None yet')
         }
@@ -108,8 +121,7 @@ void initialize() {
 void poll() {
     if (!glShellyHost(settings.ipAddress as String)) return
     try {
-        refresh()
-
+        readStatus(false)
     } finally {
         runIn(pollSeconds(), 'poll', [overwrite:true])
     }
@@ -133,14 +145,17 @@ private void markStale() {
     disarm()
     if (state.motion) result('tracking interrupted - verify position')
     clearTravel()
+    displayEstimate('unknown','unverified')
     sendEvent(name:'door',value:'unknown')
     sendEvent(name:'doorPosition', value:'unknown')
     sendEvent(name:'reportStatus', value:'stale')
 }
 
-void refresh() {
+void refresh() { readStatus(true) }
+
+private void readStatus(boolean manual) {
     if (!glShellyHost(settings.ipAddress as String)) return
-    if (!observe(glShellyStatus(settings.ipAddress), 'HTTP')) {
+    if (!observe(glShellyStatus(settings.ipAddress), 'HTTP', manual)) {
         markStale()
         glHealthFailure()
         glLogDebug('No valid input reading. Retaining previous contact.')
@@ -153,22 +168,26 @@ void webSocketStatus(String message) {
         try {
             interfaces.webSocket.sendMessage(glShellySubscribe("goug-control-${device.id}"))
             state.probeAt = now()
+            state.listening = true
             state.connected = true
-            sendEvent(name:'webSocketStatus', value:'connected')
+            sendEvent(name:'webSocketStatus', value:'verifying')
+            runIn(10,'socketWatch',[overwrite:true])
             return
         } catch (Exception ignored) {
             glLogDebug('Unable to subscribe to status events.')
         }
     } else if (!message.startsWith('failure:') && !message.startsWith('status: clos')) return
     state.connected = false
-    sendEvent(name:'webSocketStatus', value:'disconnected')
+    if (settings.enableLiveEvents == false) sendEvent(name:'webSocketStatus',value:'disabled')
 }
 
 void parse(String raw) {
-    if (!state.live || !state.connected) return
+    if (!state.live || !state.listening) return
     Map packet = glShellyFrame(raw)
     if (packet?.confirmInput) runIn(1, 'refresh', [overwrite:true])
     else if (observe(packet, 'WebSocket')) {
+        state.connected = true
+        emitChanged('webSocketStatus','connected')
         state.remove('probeAt')
         state.retries = 0
         // A valid live report postpones the next probe. Keep the 10s response deadline.
@@ -176,25 +195,30 @@ void parse(String raw) {
     }
 }
 
-private boolean observe(Map packet, String source) {
+private void emitChanged(String key, value) {
+    if (device.currentValue(key)?.toString() != value.toString()) sendEvent(name:key,value:value)
+}
+
+private boolean observe(Map packet, String source, boolean manual = false) {
     if (!packet || packet.error != null) return false
     def sw = packet['switch:0']
-    if (sw instanceof Map && sw.output instanceof Boolean) sendEvent(name:'relay', value:sw.output ? 'on' : 'off')
+    if (sw instanceof Map && sw.output instanceof Boolean) emitChanged('relay',sw.output ? 'on' : 'off')
     def reed = packet['input:0']
     if (!(reed instanceof Map) || !(reed.state instanceof Boolean)) return false
     String contact = reed.state != (settings.invertDoor == true) ? 'closed' : 'open'
-    sendEvent(name:'inputState', value:reed.state ? 'on' : 'off')
+    emitChanged('inputState',reed.state ? 'on' : 'off')
     long stamp = now()
+    boolean changed = state.lastContact != null && state.lastContact != contact
+    boolean publish = manual || changed || state.motion || !state.lastMetrics ||
+        stamp - (state.lastMetrics as long) >= 300000L || device.currentValue('reportStatus') != 'current'
     String time = glFormatTimestamp(stamp)
     state.lastValidMs = stamp
     runIn(pollSeconds() + 15, 'expireReport', [overwrite:true])
-    sendEvent(name:source == 'HTTP' ? 'lastHttpReport' : 'lastWebSocketReport', value:time)
-    if (state.lastContact != null && state.lastContact != contact) {
+    state[source == 'HTTP' ? 'httpTime' : 'socketTime'] = time
+    if (changed) {
         sendEvent(name:'lastContactChange', value:time)
         sendEvent(name:'lastContactChangeSource', value:source)
-    }
-    boolean changed = state.lastContact != null && state.lastContact != contact
-    if (changed) {
+
         disarm()
         if (source == 'HTTP' && state.live) {
             countReport('httpCorrections')
@@ -205,22 +229,35 @@ private boolean observe(Map packet, String source) {
     glLogDebug("${source} input=${reed.state}, contact=${contact}")
     state.lastContact = contact
     reconcile(contact)
-    // Reconcile even if the last known contact survived a communication failure.
-
     if (device.currentValue('contact') != contact) {
         sendEvent(name:'contact', value:contact)
         glLogInfo("Contact is ${contact}")
     }
-    sendEvent(name:'reportStatus', value:'current')
-    sendEvent(name:'reportSource', value:source)
-    sendEvent(name:'lastReport', value:time)
+    emitChanged('reportStatus','current')
+    if (publish) {
+        state.lastMetrics = stamp
+        publishCounts()
+        if (state.httpTime) emitChanged('lastHttpReport',state.httpTime)
+        if (state.socketTime) emitChanged('lastWebSocketReport',state.socketTime)
+        emitChanged('reportSource',source)
+        emitChanged('lastReport',time)
+        glShellyMetrics(packet)
+    }
     glHealthSuccess()
     return true
 }
 
 private void countReport(String key) {
     state[key] = ((state[key] ?: 0) as long) + 1L
-    sendEvent(name:key,value:state[key])
+}
+
+private void publishCounts() {
+    ['httpReports','socketReports','httpCorrections'].each { key -> emitChanged(key,state[key] ?: 0) }
+}
+
+void resetStatistics() {
+    ['httpReports','socketReports','httpCorrections'].each { key -> state[key] = 0L }
+    publishCounts()
 }
 
 // A quiet reed is normal. Probe the socket explicitly before declaring it lost.
@@ -233,6 +270,7 @@ void socketWatch() {
             interfaces.webSocket.sendMessage(glShellySubscribe("goug-control-${device.id}"))
             delay = 10
         } else {
+            state.listening = false
             if (state.connected) {
                 state.connected = false
                 interfaces.webSocket.close()
@@ -252,7 +290,10 @@ void socketWatch() {
     }
 }
 
-void configure() { validateConfig() }
+void configure() {
+    validateConfig()
+    glShellyFirmware(settings.ipAddress as String)
+}
 
 private boolean validateConfig() {
     String host = settings.ipAddress
@@ -356,7 +397,9 @@ private void requestPulse(String endpoint, boolean button) {
         result('pulse outcome uncertain - inspect door, no retry')
         return
     }
+    dropEstimate()
     state.motion = endpoint == 'closed' ? 'opening' : 'closing'
+    displayEstimate(state.motion as String,'estimated')
     state.departed = false
     state.travelUntil = now() + timeout * 1000L
     state.blockUntil = now() + Math.max(45, timeout) * 1000L
@@ -366,7 +409,30 @@ private void requestPulse(String endpoint, boolean button) {
     if (button) sendEvent(name:'pushed',value:1,isStateChange:true)
 }
 
+private void displayEstimate(String position, String confidence) {
+    emitChanged('estimatedDoorPosition',position)
+    emitChanged('positionConfidence',confidence)
+}
+
+private void dropEstimate() {
+    state.remove('estimate')
+    state.remove('estimateUntil')
+    unschedule('expireEstimate')
+}
+
+void expireEstimate() {
+    if (!state.estimate) return
+    long left = (state.estimateUntil as long) - now()
+    if (left > 0) {
+        runIn((int)Math.ceil(left / 1000.0d),'expireEstimate',[overwrite:true])
+        return
+    }
+    dropEstimate()
+    displayEstimate('unknown','unverified')
+}
+
 private void clearTravel() {
+    dropEstimate()
     state.remove('motion')
     state.remove('travelUntil')
     state.remove('departed')
@@ -384,10 +450,11 @@ private void reconcile(String contact) {
         return
     }
     boolean atLimit = contact == limit
-    sendEvent(name:'doorPosition',value:atLimit ? limit : "not ${limit}")
+    emitChanged('doorPosition',atLimit ? limit : "not ${limit}")
+    if (atLimit && state.estimate) dropEstimate()
     if (state.motion) {
         String target = state.motion == 'opening' ? 'open' : 'closed'
-        if (!atLimit) state.departed = true
+        if (!atLimit && now() < (state.travelUntil as long)) state.departed = true
         if (atLimit && target == limit) {
             clearTravel()
             result("${limit} limit confirmed")
@@ -398,13 +465,23 @@ private void reconcile(String contact) {
             boolean watch = state.departed && target != limit
             clearTravel()
             state.watchReturn = watch
+            // Display only. A manual stop and arrival can have identical input.
+            if (watch && !atLimit && lockedOut()) {
+                state.estimate = target
+                state.estimateUntil = now() + 300000L
+                runIn(300,'expireEstimate',[overwrite:true])
+            }
             result(atLimit ? "still at ${limit} limit" : "${target} unconfirmed - check door")
         }
     } else if (state.watchReturn && atLimit) {
         state.remove('watchReturn')
         if (lockedOut()) result("returned to ${limit} limit - check door")
     }
-    sendEvent(name:'door',value:state.motion ?: (atLimit ? limit : 'unknown'))
+    emitChanged('door',state.motion ?: (atLimit ? limit : 'unknown'))
+    if (state.motion) displayEstimate(state.motion as String,'estimated')
+    else if (atLimit) displayEstimate(limit,'confirmed')
+    else if (state.estimate && now() < (state.estimateUntil as long)) displayEstimate(state.estimate as String,'estimated')
+    else displayEstimate('unknown','unverified')
 }
 
 void finishTravel() {
@@ -708,4 +785,26 @@ Map glShellyFrame(String raw) {
         return null
     }
     return null
+}
+
+// Included library: gouglabs.ShellyDiagnostics
+String glShellyDiagnosticsVersion() { '0.1.0' }
+
+void glShellyFirmware(String host) {
+    Map info = glShellyHost(host) ? glHttpRead("http://${host}/rpc/Shelly.GetDeviceInfo") : null
+    String version = info?.ver instanceof String && info.ver.trim() ? info.ver.trim() : 'unavailable'
+    if (device.currentValue('firmwareVersion') != version) sendEvent(name:'firmwareVersion',value:version)
+}
+
+void glShellyMetrics(Map packet) {
+    def wifi = packet?.wifi
+    def sys = packet?.sys
+    if (wifi instanceof Map && wifi.rssi instanceof Number && wifi.rssi >= -127 && wifi.rssi <= 0) {
+        int signal = wifi.rssi.intValue()
+        if (device.currentValue('rssi') != signal) sendEvent(name:'rssi',value:signal,unit:'dBm')
+    }
+    if (sys instanceof Map && sys.uptime instanceof Number && sys.uptime >= 0) {
+        String duration = glFormatDuration(sys.uptime.longValue() * 1000L)
+        if (duration && device.currentValue('uptime') != duration) sendEvent(name:'uptime',value:duration)
+    }
 }

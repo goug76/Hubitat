@@ -18,7 +18,7 @@ Door Position is closed, not closed, or unknown. A failed HTTP read or silence e
 
 After a normal contact change, note the change fields, press Refresh, and verify only the report fields advance. Initialize again with the door stationary and confirm the history survives. Leave the working opener unchanged.
 
-## Supervised Garage Controller 0.2.0
+## Supervised Garage Controller 0.3.0
 
 Import [standalone controller](../../builds/drivers/garage-controller.groovy) separately as a new virtual device. Keep the existing opener and monitor unchanged. Use a distinct network ID. Leave control disabled and keep this test device out of routines, voice assistants and remote controls. Use only a trusted private LAN with unauthenticated local RPC.
 
@@ -35,3 +35,20 @@ For later supervised testing only, enable control while in direct sight. With th
 The driver checks configuration and input again, requires relay off and blocks further pulses for at least 45 seconds or the travel timeout, whichever is longer. The lock applies only to this instance. A timeout never retries a pulse. Opening and closing are estimates. Set opening and closing time separately (default 11 seconds each) plus a buffer (default 5 seconds). On timeout the controller reads status. A manual stop and arrival at an unsensed endpoint are indistinguishable. A return to the sensed endpoint restores its state immediately upon receipt. A return during the cooldown after observed departure can be flagged even after timeout. The driver cannot determine why it returned.
 
 Stale readings clear motion and set door and position unknown. Initialize cancels motion, keeps the cooldown and reads the contact again. A valid socket report defers the next probe by 60 seconds. HTTP polling remains independent. Test reversals in the mock suite only. Never deliberately obstruct travel.
+
+### Position confidence and diagnostics
+
+For an upgrade, keep control disabled and initialize after saving the new code. Existing settings carry over. Use Door and Door Position for the measured limit. Estimated Door Position is display-only. Never use an estimate or the electrical Contact value as proof of closure or for authorization. A person can stop the door partway without changing the input again.
+
+| Observation | Door | Estimated Door Position | Position Confidence |
+|---|---|---|---|
+| At selected limit, idle | Sensed endpoint | Sensed endpoint | confirmed |
+| Acknowledged command in progress | opening or closing | opening or closing | estimated |
+| Departed selected limit before timeout and still away at timeout | unknown | Requested endpoint | estimated |
+| Away after restart, stale reading or estimate expiry | unknown | unknown | unverified |
+
+An endpoint estimate expires after five minutes. Refresh cannot extend it. Initialization, preference saves, failed reads and an observed return clear it. Movement estimates are based on command acknowledgments. Physical wall controls alone do not create a timed estimate. The controller never sends a pulse on timeout.
+
+Configure reads firmware. Refresh updates the last available Wi-Fi RSSI, uptime, counters and report timestamps. Idle diagnostic snapshots publish roughly every five minutes, with earlier updates for changes, manual reads and travel. Health and contact processing continue on every valid reading. Reset Statistics clears only HTTP Reports, Socket Reports and HTTP Corrections. Counters continue internally between snapshots.
+
+WebSocket Status shows verifying until a valid input arrives. A valid live input can restore connected after a delayed close callback. HTTP health is independent of socket status. For a read-only check, disable WebSocket events, save and confirm disabled with current HTTP readings. Re-enable and save, then check for connected and a new socket report after Refresh. Keep control disabled throughout.
