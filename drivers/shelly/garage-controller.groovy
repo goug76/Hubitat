@@ -182,8 +182,10 @@ void webSocketStatus(String message) {
             glLogDebug('Unable to subscribe to status events.')
         }
     } else if (!message.startsWith('failure:') && !message.startsWith('status: clos')) return
+    boolean established = state.connected == true
     state.connected = false
-    if (settings.enableLiveEvents == false) sendEvent(name:'webSocketStatus',value:'disabled')
+    sendEvent(name:'webSocketStatus',value:'disconnected')
+    if (established) runIn(5,'socketWatch',[overwrite:true])
 }
 
 void parse(String raw) {
@@ -214,7 +216,8 @@ private boolean observe(Map packet, String source, boolean manual = false) {
     emitChanged('inputState',reed.state ? 'on' : 'off')
     long stamp = now()
     boolean changed = state.lastContact != null && state.lastContact != contact
-    boolean publish = manual || changed || state.motion || !state.lastMetrics ||
+    boolean recovering = source == 'WebSocket' && device.currentValue('webSocketStatus') != 'connected'
+    boolean publish = recovering || manual || changed || state.motion || !state.lastMetrics ||
         stamp - (state.lastMetrics as long) >= 300000L || device.currentValue('reportStatus') != 'current'
     String time = glFormatTimestamp(stamp)
     state.lastValidMs = stamp
