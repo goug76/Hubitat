@@ -7,7 +7,7 @@ Open [Release component](https://github.com/goug76/Hubitat/actions/workflows/rel
 | develop | logging-v0.2.0-dev | Public GitHub prerelease. Development HPM catalog for eligible drivers and apps |
 | main | logging-v0.2.0 | Stable public GitHub release. Production HPM catalog for eligible drivers and apps |
 
-Logging, Utilities and Health publish native library files only. HPM Test is restricted to develop. Its live manifest stays on 0.1.1 until a newer version is explicitly published. No community directory submission is performed. No production driver is registered yet.
+Logging, Utilities and Health publish native library files only. HPM Test is restricted to develop. Its live manifest stays on 0.1.1 until a newer version is explicitly published. No community directory submission is performed. Hybrid Contact Switch supports both channels. Registration alone does not publish a package.
 
 ## Publishing
 

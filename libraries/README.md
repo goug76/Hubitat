@@ -42,3 +42,7 @@ Independent time, conversion and text helpers. No logging dependency.
 ## Health 0.1.0
 
 [Source](health.groovy) · [Integration and simulation guide](../apps/device-health/)
+
+### MqttPublisher 0.1.2
+
+Use [MqttPublisher](mqttpublisher.groovy) with Logging in a single-threaded driver that owns its MQTT connection. Declare mqttStatus and preferences mqttEnabled, mqttBroker, mqttUsername and mqttPassword. Call glMqttInitialize on setup, glMqttPublish(topic, payload) for short non-sensitive commands, and glMqttStop on uninstall. The library owns mqttClientStatus. Each command uses a separate connection and one publish attempt. The library disconnects in a finally block. No queued payloads, callback-triggered publishes or automatic retries.

@@ -1,4 +1,12 @@
 {
+  "hybrid-contact-switch": {
+    "kind": "driver",
+    "branches": ["develop", "main"],
+    "file": "builds/drivers/hybrid-contact-switch.groovy",
+    "name": "Goug Labs Virtual Hybrid Contact Switch",
+    "id": "404a1c72-3911-41fb-ba41-2d3c24ad3401",
+    "description": "Mirror a virtual switch as a contact sensor with optional auto-off and MQTT publishing."
+  },
   "hpm-test": {
     "kind": "driver",
     "branches": ["develop"],
