@@ -66,7 +66,7 @@ metadata {
 #include gouglabs.Logging
 #include gouglabs.MqttPublisher
 
-String driverVersion() { '0.1.0' }
+String driverVersion() { '0.1.1' }
 String glComponentVersion() { driverVersion() }
 boolean glIsDriver() { true }
 def glLogOwner() { device }
@@ -95,7 +95,11 @@ List configure() {
     int hours = Math.max(1, Math.min(18, (settings.batteryInterval ?: 12) as int))
     int minutes = Math.max(0, Math.min(1092, (settings.tempInterval ?: 0) as int))
     List commands = ["zdo bind 0x${device.deviceNetworkId} 0x01 0x01 0x0500 {${device.zigbeeId}} {}".toString(), 'delay 333']
+    glLogDebug('Configuring IAS enrollment and change reporting')
     commands += zigbee.enrollResponse(1200)
+    // Request change-driven bitmap reports as well as IAS notifications.
+    commands += zigbee.configureReporting(0x0500, 2, 0x19, 0, 3600, null)
+    commands += zigbee.readAttribute(0x0500, 0)
     // ZCL unsigned 8-bit voltage in tenths of a volt, signed 16-bit temperature in hundredths C.
     commands += zigbee.configureReporting(0x0001, 0x0020, 0x20, 0, hours * 3600, 1)
     commands += zigbee.configureReporting(0x0402, 0, 0x29, 0, minutes ? minutes * 60 : 0xFFFF, 10)
@@ -133,25 +137,52 @@ private void zone(boolean open, boolean tampered) {
     if (tamperChanged) publishChange('tamper', tamper)
 }
 
+private void zoneBits(int bits, String source) {
+    if (bits == 0xFFFF) return
+    glLogDebug("IAS ${source} status=${bits}")
+    zone((bits & 1) != 0, (bits & 4) != 0)
+}
+
 void parse(String description) {
-    if (!description) return
-    if (description.startsWith('enroll request')) {
+    if (!description?.trim()) return
+    description = description.trim()
+    String kind = description.toLowerCase()
+    if (kind.startsWith('enroll request')) {
+        glLogDebug('IAS enrollment requested')
         transmit(zigbee.enrollResponse(1200))
         return
     }
-    if (description.startsWith('zone status') || description.startsWith('zone report')) {
+    if (kind.startsWith('zone status') || kind.startsWith('zone report')) {
+        def bits = kind =~ /^zone (?:status|report)[: ]+0x([0-9a-f]{1,4})\b/
+        if (bits.find()) {
+            zoneBits(Integer.parseInt(bits.group(1),16), 'notification')
+            return
+        }
         def status
         try { status = zigbee.parseZoneStatus(description) }
         catch (Exception ignored) { glLogDebug('Invalid IAS report'); return }
-        if (status?.alarm1 != null && status.tamper != null) zone(status.alarm1, status.tamper)
+        if (status?.alarm1 != null && status.tamper != null) {
+            glLogDebug("IAS notification alarm=${status.alarm1} tamper=${status.tamper}")
+            zone(status.alarm1, status.tamper)
+        } else glLogDebug('Incomplete IAS notification')
         return
     }
     Map report
     try { report = zigbee.parseDescriptionAsMap(description) }
     catch (Exception ignored) { glLogDebug('Invalid attribute report'); return }
-    if (!report) return
+    if (!report) { glLogDebug('Unrecognized Zigbee message'); return }
+    def cluster = report.clusterInt
+    if (cluster == null && report.clusterId ==~ /[0-9a-fA-F]{4}/) cluster = Integer.parseInt(report.clusterId,16)
+    glLogDebug("Zigbee cluster=${cluster} command=${report.command} attribute=${report.attrId}")
+    // IAS Zone Status Change Notification, little-endian bitmap followed by extended status.
+    if (cluster == 0x0500 && report.isClusterSpecific == true && report.command == '00' &&
+            report.direction in ['01','1',1] && report.data instanceof List && report.data.size() >= 3 &&
+            report.data.take(2).every { it ==~ /[0-9A-Fa-f]{2}/ }) {
+        zoneBits(Integer.parseInt(report.data[1] + report.data[0],16), 'command')
+        return
+    }
     ([report] + (report.additionalAttrs ?: [])).each { attr ->
-        if (attr instanceof Map) attributeReport(report.clusterInt, attr)
+        if (attr instanceof Map) attributeReport(cluster, attr)
     }
 }
 
@@ -162,7 +193,9 @@ private void attributeReport(cluster, Map attr) {
     def id = attr.attrInt
     if (id == null && attr.attrId ==~ /[0-9A-Fa-f]{4}/) id = Integer.parseInt(attr.attrId,16)
     if (cluster == 0x0500 && id == 2 && raw.size()==4 && n != 0xFFFF) {
-        zone((n & 1) != 0, (n & 4) != 0)
+        zoneBits(n, 'attribute')
+    } else if (cluster == 0x0500 && id == 0 && n in [0,1]) {
+        glLogDebug("IAS enrolled=${n == 1}")
     } else if (cluster == 1 && id == 0x20 && raw.size()==2 && n > 0 && n < 255) {
         changed('batteryVoltage', n / 10.0, 'V')
         int pct = Math.max(1, Math.min(100, ((n - 23) * 100 + 3).intdiv(7)))
