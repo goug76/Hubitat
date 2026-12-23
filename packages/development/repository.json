@@ -19,6 +19,18 @@
       "category": "Convenience",
       "location": "https://raw.githubusercontent.com/goug76/Hubitat/develop/packages/development/mqtt-notifications/packageManifest.json",
       "description": "Publish Hubitat notifications as plain text or JSON and track submitted, failed and skipped requests."
+    },
+    {
+      "name": "Goug Labs Xfinity Contact Sensor",
+      "category": "Security",
+      "location": "https://raw.githubusercontent.com/goug76/Hubitat/develop/packages/development/xfinity-contact/packageManifest.json",
+      "description": "Monitor Xfinity Zigbee contact sensors with tamper, temperature, battery, passive health tracking and optional MQTT.",
+      "tags": [
+        "Zigbee",
+        "Doors & Windows",
+        "Monitoring",
+        "MQTT"
+      ]
     }
   ]
 }
