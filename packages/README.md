@@ -1,4 +1,13 @@
-The catalog is empty. Add a package manifest and its repository.json entry together after manual installation and upgrade testing. Verify raw links from a signed-out session before announcing availability.
+# Install a Goug Labs driver
+
+For a new installation, open Hubitat Package Manager and select **Install → From a URL**. Copy the manifest link for your driver and paste it into HPM. Confirm the package name before installing.
+
+| Driver guide | Package manifest |
+| --- | --- |
+| [Virtual Hybrid Contact Switch](production/hybrid-contact-switch/) | [Copy link](https://raw.githubusercontent.com/goug76/Hubitat/main/packages/production/hybrid-contact-switch/packageManifest.json) |
+| [MQTT Notifications](production/mqtt-notifications/) | [Copy link](https://raw.githubusercontent.com/goug76/Hubitat/main/packages/production/mqtt-notifications/packageManifest.json) |
+
+For a custom repository, use the [production catalog](https://raw.githubusercontent.com/goug76/Hubitat/main/repository.json). If you installed the driver manually, use **Match Up**. If it misses the driver, try turning off **Fast Match** and repeat Match Up. If your version offers **Fast Search**, try disabling it temporarily when keyword search misses a custom package.
 
 ## Development
 

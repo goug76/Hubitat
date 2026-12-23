@@ -13,6 +13,16 @@ import hpm_test
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_production_discovery(self):
+        catalog = Path('repository.json')
+        for key, category, tag in [('mqtt-notifications', 'Notifications', 'Notifications'),
+                                   ('hybrid-contact-switch', 'Convenience', 'Lights & Switches')]:
+            _, _, changes = release.prepare(key, 'main', 'a'*40, [], True)
+            entry = json.loads(changes[catalog])['packages'][-1]
+            self.assertEqual(entry['category'], category)
+            self.assertIn(tag, entry['tags'])
+            self.assertIn('MQTT', entry['tags'])
+
     def test_preview(self):
         for key, spec in release.read('releases/components.json').items():
             for branch in spec['branches']:

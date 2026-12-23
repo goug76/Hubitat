@@ -6,13 +6,23 @@
       "name": "Goug Labs Virtual Hybrid Contact Switch",
       "category": "Convenience",
       "location": "https://raw.githubusercontent.com/goug76/Hubitat/main/packages/production/hybrid-contact-switch/packageManifest.json",
-      "description": "Mirror a virtual switch as a contact sensor with optional auto-off and MQTT publishing."
+      "description": "Mirror a virtual switch as a contact sensor with optional auto-off and MQTT publishing.",
+      "tags": [
+        "Lights & Switches",
+        "Automations & Groups",
+        "MQTT"
+      ]
     },
     {
       "name": "Goug Labs MQTT Notifications",
-      "category": "Convenience",
+      "category": "Notifications",
       "location": "https://raw.githubusercontent.com/goug76/Hubitat/main/packages/production/mqtt-notifications/packageManifest.json",
-      "description": "Publish Hubitat notifications as plain text or JSON and track submitted, failed and skipped requests."
+      "description": "Publish Hubitat notifications as plain text or JSON and track submitted, failed and skipped requests.",
+      "tags": [
+        "Notifications",
+        "MQTT",
+        "LAN"
+      ]
     }
   ]
 }

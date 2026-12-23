@@ -1,6 +1,6 @@
 # Manual installation and rollback
 
-Wait for a released component. Templates are development examples.
+Use the [production package guides](../packages/) to select a released driver. Templates are development examples.
 
 1. Save a hub backup and the current source. Record device settings and dependent rules privately.
 2. Follow the component README for dependencies. Add the source under Drivers Code or Apps Code and save.

@@ -9,4 +9,4 @@ Use the [production catalog](https://raw.githubusercontent.com/goug76/Hubitat/ma
 
 ## Finding the package
 
-If Keyword Search or Match Up misses Goug Labs in a custom catalog, try disabling Fast Search temporarily and repeat the search. For a clean install, you can also choose **Install → From a URL** and paste the [package manifest](https://raw.githubusercontent.com/goug76/Hubitat/main/packages/production/mqtt-notifications/packageManifest.json) link. Use Match Up for an existing manual installation.
+If Keyword Search or Match Up misses Goug Labs in a custom catalog, see the [search and Match Up troubleshooting steps](../../). For a clean install, you can also choose **Install → From a URL** and paste the [package manifest](https://raw.githubusercontent.com/goug76/Hubitat/main/packages/production/mqtt-notifications/packageManifest.json) link. Use Match Up for an existing manual installation.

@@ -5,6 +5,8 @@
     "file": "builds/drivers/mqtt-notifications.groovy",
     "name": "Goug Labs MQTT Notifications",
     "id": "86186529-b7fc-486f-bc2e-7a3f98a117d8",
+    "category": "Notifications",
+    "tags": ["Notifications", "MQTT", "LAN"],
     "description": "Publish Hubitat notifications as plain text or JSON and track submitted, failed and skipped requests."
   },
   "hybrid-contact-switch": {
@@ -13,6 +15,8 @@
     "file": "builds/drivers/hybrid-contact-switch.groovy",
     "name": "Goug Labs Virtual Hybrid Contact Switch",
     "id": "404a1c72-3911-41fb-ba41-2d3c24ad3401",
+    "category": "Convenience",
+    "tags": ["Lights & Switches", "Automations & Groups", "MQTT"],
     "description": "Mirror a virtual switch as a contact sensor with optional auto-off and MQTT publishing."
   },
   "hpm-test": {

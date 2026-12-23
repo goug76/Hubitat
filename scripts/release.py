@@ -92,8 +92,10 @@ def prepare(key, branch, sha, tags, preview):
                        releaseNotes=notes, licenseFile=RAW + sha + '/LICENSE',
                        documentationLink=WEB + '/tree/' + branch + '/' + folder.as_posix())
         package[group] = [item]
-        entry = dict(name=spec['name'], category='Convenience', location=location,
+        entry = dict(name=spec['name'], category=spec.get('category', 'Convenience'), location=location,
                      description=spec['description'])
+        if spec.get('tags'):
+            entry['tags'] = spec['tags']
         others = [p for p in data['packages'] if p['location'] != location]
         require(all(p['name'] != spec['name'] for p in others), 'Duplicate package name')
         data['packages'] = others + [entry]
