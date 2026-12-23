@@ -7,6 +7,12 @@
       "category": "Convenience",
       "location": "https://raw.githubusercontent.com/goug76/Hubitat/develop/packages/development/hpm-test/packageManifest.json",
       "description": "Virtual driver for HPM installation, upgrade and repair testing."
+    },
+    {
+      "name": "Goug Labs Virtual Hybrid Contact Switch",
+      "category": "Convenience",
+      "location": "https://raw.githubusercontent.com/goug76/Hubitat/develop/packages/development/hybrid-contact-switch/packageManifest.json",
+      "description": "Mirror a virtual switch as a contact sensor with optional auto-off and MQTT publishing."
     }
   ]
 }
