@@ -1,4 +1,4 @@
-# Goug Labs Virtual Hybrid Contact Switch 0.2.0
+# Goug Labs Virtual Hybrid Contact Switch 1.0.0
 
 A virtual command device for Hubitat. On sets switch on and contact open. Off sets switch off and contact closed. These values represent the virtual device only. Do not use them as physical door feedback or authorization.
 

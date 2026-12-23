@@ -24,7 +24,7 @@ SOFTWARE.
 */
 // Goug Labs | Derived from Virtual Hybrid Contact Switch v2.0.3
 metadata {
-    definition(name:'Goug Labs Virtual Hybrid Contact Switch', namespace:'gouglabs',
+    definition(name: 'Goug Labs Virtual Hybrid Contact Switch', namespace: 'gouglabs',
         author:'John Goughenour', singleThreaded:true,
         importUrl:'https://raw.githubusercontent.com/goug76/Hubitat/develop/builds/drivers/hybrid-contact-switch.groovy') {
         capability 'Sensor'
@@ -63,7 +63,8 @@ metadata {
 
 boolean glIsDriver() { true }
 def glLogOwner() { device }
-String glComponentVersion() { '0.2.0' }
+String driverVersion() { '1.0.0' }
+String glComponentVersion() { driverVersion() }
 
 void installed() { initialize() }
 void updated() { initialize() }
