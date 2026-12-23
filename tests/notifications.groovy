@@ -36,7 +36,7 @@ def d=load()
 d.run()
 d.installed()
 d.deviceNotification('disabled')
-assert attempts==0 && values.mqttStatus=='disabled' && values.driverVersion=='0.1.0'
+assert attempts==0 && values.mqttStatus=='disabled' && values.driverVersion=='0.2.0'
 prefs.putAll([mqttEnabled:true,mqttUsername:'tester',mqttPassword:'private-value'])
 d.updated()
 assert values.mqttStatus=='invalid broker'
@@ -70,5 +70,22 @@ d.initialize()
 assert attempts==4 && sent.size()==2
 assert ![messages,memory,values].toString().contains('Private test')
 assert ![messages,memory,values].toString().contains('private-value')
+assert values.notificationsSubmitted==2 && values.notificationsFailed==6 && values.notificationsSkipped==4
+reject=false
+prefs.payloadFormat='json'
+d.updated()
+assert values.notificationsSubmitted==2 && sent.size()==2
+d.deviceNotification(body)
+def parsed=new groovy.json.JsonSlurper().parseText(sent.last()[1])
+assert parsed==[message:body,timestamp:clock]
+assert sent.last()[0]=='test/Notify' && values.notificationsSubmitted==3
+assert ![messages,memory,values].toString().contains('Private test')
+d.resetStatistics()
+assert values.notificationsSubmitted==0 && values.notificationsFailed==0 && values.notificationsSkipped==0
+assert values.mqttStatus=='submitted' && sent.size()==3 && attempts==5
+prefs.payloadFormat='text'
+d.initialize()
+d.deviceNotification(body)
+assert sent.last()==['test/Notify',body] && values.notificationsSubmitted==1
 d.uninstalled()
 assert jobs.isEmpty() && !connected

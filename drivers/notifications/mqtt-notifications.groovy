@@ -27,6 +27,10 @@ metadata {
     definition(name: 'Goug Labs MQTT Notifications', namespace: 'gouglabs',
         author:'John Goughenour', singleThreaded:true,
         importUrl:'https://raw.githubusercontent.com/goug76/Hubitat/develop/builds/drivers/mqtt-notifications.groovy') {
+        command 'resetStatistics'
+        attribute 'notificationsSubmitted','number'
+        attribute 'notificationsFailed','number'
+        attribute 'notificationsSkipped','number'
         capability 'Notification'
         capability 'Initialize'
         capability 'Actuator'
@@ -34,6 +38,9 @@ metadata {
         attribute 'mqttStatus','string'
     }
     preferences {
+        input name:'payloadFormat',type:'enum',title:'Payload format',defaultValue:'text',
+            options:['text':'Plain text','json':'JSON (message and timestamp)'],
+            description:'Keep plain text for existing announcement routines. JSON includes a Unix timestamp in milliseconds.'
         input name:'mqttEnabled',type:'bool',title:'Publish notifications',defaultValue:false
         input name:'mqttBroker',type:'text',title:'Broker host and port',required:false,
             description:'host:1883 or ssl://host:8883. Plain TCP is unencrypted.'
@@ -49,7 +56,7 @@ metadata {
 #include gouglabs.Logging
 #include gouglabs.MqttPublisher
 
-String driverVersion() { '0.1.0' }
+String driverVersion() { '0.2.0' }
 String glComponentVersion() { driverVersion() }
 boolean glIsDriver() { true }
 def glLogOwner() { device }
@@ -63,6 +70,10 @@ void uninstalled() {
 
 void initialize() {
     glInitLogging()
+    ['notificationsSubmitted','notificationsFailed','notificationsSkipped'].each { key ->
+        if (state[key] == null) state[key] = 0L
+        if (device.currentValue(key) != state[key]) sendEvent(name:key,value:state[key])
+    }
     glMqttInitialize()
     sendEvent(name:'driverVersion',value:driverVersion())
     if (settings.mqttEnabled == true && glBrokerUri() && !validNotificationTopic()) {
@@ -75,18 +86,39 @@ private boolean validNotificationTopic() {
     return topic?.trim() && !topic.find(/[+#\x00-\x1f]/)
 }
 
+private void setCount(String key, long count) {
+    state[key] = count
+    sendEvent(name:key,value:count)
+}
+
+private void incrementCount(String key) {
+    setCount(key, ((state[key] ?: 0L) as long) + 1L)
+}
+
+void resetStatistics() {
+    setCount('notificationsSubmitted',0L)
+    setCount('notificationsFailed',0L)
+    setCount('notificationsSkipped',0L)
+}
+
 void deviceNotification(message) {
     if (settings.mqttEnabled != true) {
         glMqttStatus('disabled')
+        incrementCount('notificationsSkipped')
         glLogWarn('Notification skipped because publishing is disabled')
         return
     }
     String payload = message?.toString()
     if (!payload?.trim()) {
         glMqttStatus('empty message')
+        incrementCount('notificationsSkipped')
         glLogWarn('Skipped blank notification')
         return
     }
     glLogInfo('MQTT notification requested')
-    glMqttPublish(settings.mqttTopic, payload)
+    if (settings.payloadFormat == 'json') {
+        payload = groovy.json.JsonOutput.toJson([message:payload,timestamp:now()])
+    }
+    boolean submitted = glMqttPublish(settings.mqttTopic, payload)
+    incrementCount(submitted ? 'notificationsSubmitted' : 'notificationsFailed')
 }
