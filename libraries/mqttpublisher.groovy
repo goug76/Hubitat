@@ -2,7 +2,7 @@
 library(name:'MqttPublisher', namespace:'gouglabs', author:'John Goughenour',
     description:'Optional short-lived MQTT command publisher for Hubitat drivers')
 
-String glMqttPublisherVersion() { '0.1.4' }
+String glMqttPublisherVersion() { '0.1.5' }
 
 private void glMqttStatus(String status) {
     // A connect and publish can finish in the same Hubitat invocation.
@@ -55,7 +55,7 @@ private void glMqttFail(String reason) {
 // Use the original driver's per-command lifecycle. Never retry a command
 // after an ambiguous result, including a late callback from another session.
 // True means the publish call returned without a detected error.
-boolean glMqttPublish(String topic, String payload) {
+boolean glMqttPublish(String topic, String payload, boolean retain = false) {
     if (settings.mqttEnabled != true) return false
     String uri = glBrokerUri()
     if (!uri) { glMqttFail('invalid broker'); return false }
@@ -76,7 +76,7 @@ boolean glMqttPublish(String topic, String payload) {
         }
         stage = 'publish'
         glLogDebug('MQTT connect returned, attempting publish')
-        def accepted = interfaces.mqtt.publish(topic,payload,2,false)
+        def accepted = interfaces.mqtt.publish(topic,payload,2,retain)
         if (accepted == false) {
             glMqttStatus('publish failed')
             glMqttWarn('MQTT publish returned false')
