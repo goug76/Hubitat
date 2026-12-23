@@ -1,4 +1,12 @@
 {
+  "mqtt-notifications": {
+    "kind": "driver",
+    "branches": ["develop", "main"],
+    "file": "builds/drivers/mqtt-notifications.groovy",
+    "name": "Goug Labs MQTT Notifications",
+    "id": "86186529-b7fc-486f-bc2e-7a3f98a117d8",
+    "description": "Publish Hubitat notifications as plain text or JSON and track submitted, failed and skipped requests."
+  },
   "hybrid-contact-switch": {
     "kind": "driver",
     "branches": ["develop", "main"],
