@@ -5,6 +5,7 @@ import re
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = {
+    'drivers/notifications/mqtt-notifications.groovy': 'drivers/mqtt-notifications.groovy',
     'drivers/virtual/hybrid-contact-switch.groovy': 'drivers/hybrid-contact-switch.groovy',
     'packages/development/hpm-test/source.groovy': 'drivers/hpm-test.groovy',
     'templates/modular-contact.groovy': 'drivers/modular-contact.groovy',

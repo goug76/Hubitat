@@ -24,6 +24,27 @@ class ReleaseTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     release.prepare(key, branch, 'a'*40, [tag], False)
 
+    def test_notification_channels(self):
+        key = 'mqtt-notifications'
+        for branch, channel, catalog in [
+            ('develop', 'development', 'packages/development/repository.json'),
+            ('main', 'production', 'repository.json'),
+        ]:
+            sha = 'a' * 40
+            _, assets, changes = release.prepare(key, branch, sha, [], True)
+            folder = Path('packages', channel, key)
+            self.assertTrue((folder / 'README.md').is_file())
+            manifest = folder / 'packageManifest.json'
+            self.assertEqual(set(changes), {manifest, Path(catalog)})
+            self.assertEqual(changes[manifest], assets['packageManifest.json'])
+            package = json.loads(changes[manifest])
+            driver, = package['drivers']
+            self.assertEqual(driver['id'], '86186529-b7fc-486f-bc2e-7a3f98a117d8')
+            self.assertEqual(driver['location'], release.RAW + sha + '/builds/drivers/' + key + '.groovy')
+            entries = json.loads(changes[Path(catalog)])['packages']
+            entry, = [item for item in entries if item['name'] == package['packageName']]
+            self.assertEqual(entry['location'], release.RAW + branch + '/' + str(manifest))
+
     def test_guards(self):
         for bad in ['1.2', 'v1.2.3', '01.2.3', '1.02.3', '1.2.3-beta']:
             with self.assertRaises(ValueError):

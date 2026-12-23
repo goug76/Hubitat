@@ -62,7 +62,7 @@ metadata {
 
 boolean glIsDriver() { true }
 def glLogOwner() { device }
-String driverVersion() { '1.0.0' }
+String driverVersion() { '1.0.1' }
 String glComponentVersion() { driverVersion() }
 
 void installed() { initialize() }
@@ -211,7 +211,7 @@ void glExpireDebug() {
 }
 
 // Included library: gouglabs.MqttPublisher
-String glMqttPublisherVersion() { '0.1.2' }
+String glMqttPublisherVersion() { '0.1.4' }
 
 private void glMqttStatus(String status) {
     // A connect and publish can finish in the same Hubitat invocation.
@@ -244,20 +244,33 @@ void glMqttInitialize() {
     glMqttStatus(settings.mqttEnabled != true ? 'disabled' : (glBrokerUri() ? 'idle' : 'invalid broker'))
 }
 
+// Only fixed, sanitized messages are keys. Never store broker text or payloads.
+private void glMqttWarn(String message, boolean submissionFailure = true) {
+    if (submissionFailure) state.glMqttFailed = true
+    long current = now()
+    Map warnings = state.glMqttWarnings ?: [:]
+    Long previous = warnings[message] as Long
+    if (previous != null && current >= previous && current - previous < 60000L) return
+    warnings[message] = current
+    state.glMqttWarnings = warnings
+    glLogWarn(message)
+}
+
 private void glMqttFail(String reason) {
     glMqttStatus(reason)
-    glLogWarn("MQTT ${reason}. No automatic replay.")
+    glMqttWarn("MQTT ${reason}. No automatic replay.")
 }
 
 // Use the original driver's per-command lifecycle. Never retry a command
 // after an ambiguous result, including a late callback from another session.
-void glMqttPublish(String topic, String payload) {
-    if (settings.mqttEnabled != true) return
+// True means the publish call returned without a detected error.
+boolean glMqttPublish(String topic, String payload) {
+    if (settings.mqttEnabled != true) return false
     String uri = glBrokerUri()
-    if (!uri) { glMqttFail('invalid broker'); return }
+    if (!uri) { glMqttFail('invalid broker'); return false }
     if (!topic?.trim() || topic.contains('+') || topic.contains('#') || topic.find(/[\x00-\x1f]/)) {
         glMqttFail('invalid topic')
-        return
+        return false
     }
     String stage = 'connect'
     try {
@@ -267,27 +280,34 @@ void glMqttPublish(String topic, String payload) {
         def opened = interfaces.mqtt.connect(uri,client,settings.mqttUsername,settings.mqttPassword)
         if (opened == false) {
             glMqttStatus('connection failed')
-            glLogWarn('MQTT connect returned false')
-            return
+            glMqttWarn('MQTT connect returned false')
+            return false
         }
         stage = 'publish'
         glLogDebug('MQTT connect returned, attempting publish')
         def accepted = interfaces.mqtt.publish(topic,payload,2,false)
         if (accepted == false) {
             glMqttStatus('publish failed')
-            glLogWarn('MQTT publish returned false')
-            return
+            glMqttWarn('MQTT publish returned false')
+            return false
         }
         glMqttStatus('submitted')
+        if (state.glMqttFailed) {
+            state.remove('glMqttFailed')
+            state.remove('glMqttWarnings')
+            glLogInfo('MQTT submission recovered')
+        }
         glLogDebug('MQTT publish returned. Verify receipt with the subscriber.')
+        return true
     } catch (Exception failure) {
         String reason = glMqttReason(failure.message)
         if (reason == 'connection failed' && stage == 'publish') reason = 'publish failed'
         glMqttStatus(reason)
-        glLogWarn("MQTT ${stage} failed (${reason}). No automatic replay.")
+        glMqttWarn("MQTT ${stage} failed (${reason}). No automatic replay.")
+        return false
     } finally {
         try { interfaces.mqtt.disconnect() }
-        catch (Exception ignored) { glLogWarn('MQTT disconnect failed') }
+        catch (Exception ignored) { glMqttWarn('MQTT disconnect failed', false) }
     }
 }
 
@@ -311,6 +331,6 @@ void mqttClientStatus(message) {
     String status = message?.toString()?.toLowerCase() ?: ''
     if (status.contains('connection succeeded')) glLogDebug('MQTT callback reported connection success')
     else if (status.contains('error') || status.contains('failed')) {
-        glLogWarn("MQTT callback reported ${glMqttReason(status)}")
+        glMqttWarn("MQTT callback reported ${glMqttReason(status)}", false)
     } else glLogDebug('MQTT status callback received')
 }
