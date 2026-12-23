@@ -1,11 +1,17 @@
+long clock=1798060000000L
 def values=[:], jobs=[:], pending=[], prefs=[tvIp:'192.168.1.5',tvKey:'001234']
-def ctx=new Binding([metadata:{c->},settings:prefs,state:[:],now:{System.currentTimeMillis()},device:[currentValue:{values[it]}],location:[timeZone:TimeZone.getTimeZone('UTC')],
+def ctx=new Binding([metadata:{c->},settings:prefs,state:[:],now:{++clock},device:[currentValue:{values[it]}],location:[timeZone:TimeZone.getTimeZone('UTC')],
     sendEvent:{e->values[e.name]=e.value},log:[info:{m->},warn:{m->}],
     runIn:{s,n->jobs[n]=s},unschedule:{n=null->if(n) jobs.remove(n) else jobs.clear()},
     asynchttpGet:{n,p,d->pending<<[p,d]},asynchttpPost:{n,p,d->pending<<[p,d]}])
 def tv=new GroovyShell(ctx).parse(new File('drivers/lg/netcast-diagnostics.groovy').text)
 tv.run()
 tv.installed()
+def tick={name->
+    assert jobs.containsKey(name)
+    clock+=jobs.remove(name)*1000L
+    tv."${name}"()
+}
 def reply={step,body='',status=200->
     def item=pending.remove(0)
     assert item[1].step==step
@@ -15,6 +21,7 @@ def audio={step,v,m->reply(step,"<level>$v</level><minLevel>0</minLevel><maxLeve
 tv.pairTV()
 assert pending[0][0].body.contains('<value>001234</value>')
 reply('pair')
+tick('confirmPair')
 audio('audio',10,false)
 reply('input','<inputSourceName>HDMI1</inputSourceName><labelName>Fire TV Stick</labelName>')
 reply('context','<mode>VolCh</mode>')
@@ -34,8 +41,11 @@ audio('audio',10,false)
 assert pending.empty && values.diagnosticStatus=='Already at target'
 tv.mute()
 reply('audio','',401)
+assert pending.empty && jobs.recoverPair==3
+tick('recoverPair')
 assert pending[0][1].step=='pair'
 reply('pair')
+tick('confirmPair')
 audio('audio',10,true)
 assert pending.empty && values.diagnosticStatus=='Already at target'
 assert jobs.pollTv==30
@@ -47,7 +57,9 @@ assert jobs.pollTv==30
 assert values.consecutiveFailures==3 && values.powerStatus=='off' && jobs.pollTv==60
 tv.pollTv()
 reply('audio','',401)
+tick('recoverPair')
 reply('pair')
+tick('confirmPair')
 audio('audio',10,false)
 reply('input','<inputSourceName>HDMI1</inputSourceName>')
 reply('context','<mode>VolCh</mode>')
@@ -55,6 +67,7 @@ assert values.connectionStatus=='connected' && values.powerStatus=='on'
 assert values.pairingStatus=='paired' && values.consecutiveFailures==0 && jobs.pollTv==30
 tv.pollTv()
 reply('audio','',401)
+tick('recoverPair')
 reply('pair','',401)
 assert pending.empty && jobs.isEmpty() && values.pairingStatus=='unauthorized'
 tv.pollTv()
@@ -85,15 +98,25 @@ tv.updated()
 prefs.standbySeconds=600
 tv.pollTv()
 reply('audio','',401)
+tick('recoverPair')
 reply('pair','',408)
 tv.pollTv()
 reply('audio','',401)
 assert values.diagnosticStatus.contains('retry scheduled') && jobs.pollTv in 1..60 && pending.empty
-ctx.getVariable('state').retryAfter=0L
-tv.pollTv()
+assert values.lastPairResult.contains('No response')
+tick('pollTv')
 reply('audio','',401)
+tick('recoverPair')
 reply('pair')
+tick('confirmPair')
 audio('audio',14,false)
 reply('input','<inputSourceName>HDMI1</inputSourceName>')
 reply('context','<mode>VolCh</mode>')
 assert values.diagnosticStatus=='Refresh complete' && values.volume==14 && jobs.pollTv==30
+
+assert values.lastPairResult=='Automatic pairing - HTTP 200'
+tick('pollTv')
+reply('audio','',401)
+tv.initialize()
+tv.recoverPair()
+assert pending.empty && jobs.pollTv==30

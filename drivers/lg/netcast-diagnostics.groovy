@@ -1,4 +1,4 @@
-// Goug Labs LG NetCast Diagnostics 0.2.1 | MIT
+// Goug Labs LG NetCast Diagnostics 0.2.2 | MIT
 // Standalone virtual test device. Adaptive polling. Power off is inferred from loss of service.
 metadata {
     definition(name:'Goug Labs LG NetCast Diagnostics', namespace:'gouglabs', author:'John Goughenour') {
@@ -15,6 +15,7 @@ metadata {
         attribute 'connectionStatus','string'
         attribute 'pairingStatus','string'
         attribute 'consecutiveFailures','number'
+        attribute 'lastPairResult','string'
         attribute 'lastSeen','string'
         command 'showKey'
         command 'pairTV'
@@ -41,7 +42,7 @@ def updated(){ initialize() }
 def initialize(){
     unschedule()
     state.token = null
-    sendEvent(name:'driverVersion',value:'0.2.1')
+    sendEvent(name:'driverVersion',value:'0.2.2')
     state.locked = false
     state.retryAfter = 0L
     state.waitForRetry=false
@@ -56,6 +57,7 @@ def initialize(){
     if(state.target!=target) state.lastContact=null
     state.target=target
     emitValue('lastSeen',state.lastContact ?: 'Never')
+    emitValue('lastPairResult','No attempt since initialization')
     report('Ready')
     scheduleNext()
 }
@@ -90,7 +92,15 @@ private void finish(String s){
     report(s)
     scheduleNext()
 }
+private void pairResult(String result){
+    String mode=state.action=='pair' ? 'Manual' : 'Automatic'
+    String msg="${mode} pairing - ${result}"
+    emitValue('lastPairResult',msg)
+    log.info "NetCast ${msg}"
+}
 private void missed(){
+    if(state.step=='pair') pairResult('No response')
+
     state.failures=(state.failures ?: 0)+1
     state.slow=state.failures >= ((settings.failureLimit ?: 3) as int)
     emitValue('consecutiveFailures',state.failures)
@@ -128,7 +138,8 @@ private void unauthorized(String step){
         finish('HTTP 401 - save a six-digit TV code in Preferences')
         return
     }
-    if(now() < (state.retryAfter ?: 0L)){
+    long remaining=((state.retryAfter ?: 0L) as long)-(now() as long)
+    if(remaining>0L && remaining<=60000L){
         state.waitForRetry=true
         finish(settings.pollEnabled==false ? 'HTTP 401 - refresh after cooldown' : 'HTTP 401 - retry scheduled after cooldown')
         return
@@ -136,7 +147,15 @@ private void unauthorized(String step){
     // Never replay a key after an ambiguous response.
     if(step in ['key','verify']) state.action='refresh'
     state.attempted=true
-    state.retryAfter=now()+60000L
+    // Leave the 401 callback before starting the same POST used by Pair TV.
+    state.step='waitingForPair'
+    report('HTTP 401 - pairing in 3 seconds')
+    runIn(3,'recoverPair')
+}
+def recoverPair(){
+    if(!state.token || state.step!='waitingForPair') return
+    state.retryAfter=(now() as long)+60000L
+    pairResult('Sending request')
     requestStep('pair')
 }
 private Boolean validPairingCode(){
@@ -172,6 +191,9 @@ private void beginTest(String action, boolean background=false){
     runIn(45,'testExpired')
     requestStep(action in ['show','pair'] ? action : 'audio')
 }
+def confirmPair(){
+    if(state.token && state.step=='waitingForAudio') requestStep('audio')
+}
 def testExpired(){ if(state.token) missed() }
 def verifyAudio(){ if(state.token) requestStep('verify') }
 
@@ -204,7 +226,10 @@ private void requestStep(String step){
         params.headers['Content-Type'] = 'text/xml; charset=utf-8'
         params.body = """<?xml version="1.0" encoding="utf-8"?><envelope><api type="${remote?'command':'pairing'}">${inner}</api></envelope>""".toString()
         asynchttpPost('netcastResponse',params,data)
-    } catch(Exception ignored){ finish("Could not send ${step}") }
+    } catch(Exception ignored){
+        if(step=='pair') pairResult('Could not send request')
+        finish("Could not send ${step}")
+    }
 }
 
 def netcastResponse(response,data){
@@ -213,13 +238,14 @@ def netcastResponse(response,data){
     try {
         def code = response.getStatus()
         if(!code || code<100 || code==408 || code==599){ missed(); return }
+        if(step=='pair') pairResult("HTTP ${code}")
         reachable()
         if(code==401){ unauthorized(step); return }
         if(code!=200){ finish("${step} HTTP ${code}"); return }
         if(step=='pair'){
             state.locked=false
-            emitValue('pairingStatus','paired')
-            requestStep('audio')
+            state.step='waitingForAudio'
+            runIn(1,'confirmPair')
             return
         }
         if(step=='show'){ finish('Check TV for code, save preferences and run Pair TV'); return }
@@ -261,5 +287,8 @@ def netcastResponse(response,data){
                 requestStep('key')
             }
         }
-    } catch(Exception ignored){ finish("Unable to read ${step} response") }
+    } catch(Exception ignored){
+        if(step=='pair') pairResult('Response processing failed')
+        finish("Unable to read ${step} response")
+    }
 }
