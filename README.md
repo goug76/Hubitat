@@ -8,6 +8,7 @@ Local-first applications, drivers and libraries for Hubitat Elevation.
 | --- | --- |
 | [Virtual Hybrid Contact Switch](packages/production/hybrid-contact-switch/) | Mirror a virtual switch as a contact sensor with optional auto-off and MQTT. |
 | [MQTT Notifications](packages/production/mqtt-notifications/) | Publish Hubitat notifications as plain text or JSON and track submission counts. |
+| [Xfinity Contact Sensor](packages/production/xfinity-contact/) | Track Zigbee contact, tamper, temperature, battery and device health with optional MQTT. |
 
 [Install with Hubitat Package Manager](packages/) or browse the [production catalog](repository.json).
 

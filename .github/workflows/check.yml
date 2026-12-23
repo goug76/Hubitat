@@ -51,3 +51,4 @@ jobs:
         run: groovy tests/hpm.groovy
       - run: groovy tests/hybrid.groovy
       - run: groovy tests/notifications.groovy
+      - run: groovy tests/xfinity.groovy

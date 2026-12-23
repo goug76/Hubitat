@@ -15,7 +15,7 @@ import hpm_test
 class ReleaseTests(unittest.TestCase):
     def test_production_discovery(self):
         catalog = Path('repository.json')
-        for key, category, tag in [('mqtt-notifications', 'Notifications', 'Notifications'),
+        for key, category, tag in [('xfinity-contact', 'Security', 'Zigbee'), ('mqtt-notifications', 'Notifications', 'Notifications'),
                                    ('hybrid-contact-switch', 'Convenience', 'Lights & Switches')]:
             _, _, changes = release.prepare(key, 'main', 'a'*40, [], True)
             entry = json.loads(changes[catalog])['packages'][-1]
