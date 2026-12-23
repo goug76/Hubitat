@@ -6,7 +6,7 @@ on:
         description: Component from releases/components.json
         required: true
         type: choice
-        options: [mqtt-notifications, hybrid-contact-switch, hpm-test, logging, utilities, health]
+        options: [mqtt-notifications, xfinity-contact, hybrid-contact-switch, hpm-test, logging, utilities, health]
       publish:
         description: Publish GitHub release and applicable HPM metadata
         required: true

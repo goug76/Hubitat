@@ -1,4 +1,14 @@
 {
+  "xfinity-contact": {
+    "kind": "driver",
+    "branches": ["develop"],
+    "file": "builds/drivers/xfinity-contact.groovy",
+    "name": "Goug Labs Xfinity Contact Sensor",
+    "id": "53d5ebab-086e-46cf-aab8-cc0feba045ab",
+    "category": "Security",
+    "tags": ["Zigbee", "Doors & Windows", "Monitoring", "MQTT"],
+    "description": "Monitor Xfinity Zigbee contact sensors with tamper, temperature, battery, passive health tracking and optional MQTT."
+  },
   "mqtt-notifications": {
     "kind": "driver",
     "branches": ["develop", "main"],

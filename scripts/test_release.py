@@ -13,6 +13,22 @@ import hpm_test
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_xfinity_development(self):
+        key = 'xfinity-contact'
+        sha = 'e'*40
+        tag, files, changes = release.prepare(key, 'develop', sha, [], True)
+        manifest = json.loads(files['packageManifest.json'])
+        self.assertEqual(tag, key + '-v' + manifest['version'] + '-dev')
+        self.assertEqual(manifest['drivers'][0]['location'], release.RAW + sha + '/builds/drivers/xfinity-contact.groovy')
+        folder = Path('packages/development') / key
+        catalog = folder.parent / 'repository.json'
+        self.assertEqual(set(changes), {catalog, folder / 'packageManifest.json'})
+        entry, = [item for item in json.loads(changes[catalog])['packages'] if item['name'] == manifest['packageName']]
+        self.assertEqual(entry['tags'], ['Zigbee', 'Doors & Windows', 'Monitoring', 'MQTT'])
+        self.assertTrue((folder / 'README.md').is_file())
+        with self.assertRaises(ValueError):
+            release.prepare(key, 'main', sha, [], True)
+
     def test_preview(self):
         for key, spec in release.read('releases/components.json').items():
             for branch in spec['branches']:

@@ -1,6 +1,14 @@
 # Goug Labs Xfinity Contact Sensor 0.2.0
 
-Development build derived from This Old Smart Home v2.0.2. Fingerprints cover Leedarson LDHD2AZW, Universal Electronics URC4460BC0-X-R and Visonic MCT-350 SMA. Physical validation is pending for each model.
+Development build derived from This Old Smart Home v2.0.2. Hardware testing used existing paired devices.
+
+| Manufacturer | Model | Validation |
+| --- | --- | --- |
+| Universal Electronics | URC4460BC0-X-R | Contact, tamper, MQTT, calibration, battery threshold, offline detection and recovery |
+| Leedarson | LDHD2AZW | Build 00766620. Contact, tamper, temperature, battery, online status and MQTT |
+| Visonic | MCT-350 SMA | Fingerprint only. Hardware testing pending |
+
+## Setup
 
 1. Save the old driver and settings. Import the [standalone build](../../builds/drivers/xfinity-contact.groovy) as new driver code. Keep the original installed.
 2. Use one noncritical paired sensor. Check dependent rules and avoid triggering active alarms. Change the existing device Type and save. Keep MQTT off initially.
