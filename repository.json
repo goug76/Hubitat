@@ -1,5 +1,12 @@
 {
-    "author": "John Goughenour",
-    "gitHubUrl": "https://github.com/goug76/Hubitat",
-    "packages": []
+  "author": "John Goughenour",
+  "gitHubUrl": "https://github.com/goug76/Hubitat",
+  "packages": [
+    {
+      "name": "Goug Labs Virtual Hybrid Contact Switch",
+      "category": "Convenience",
+      "location": "https://raw.githubusercontent.com/goug76/Hubitat/main/packages/production/hybrid-contact-switch/packageManifest.json",
+      "description": "Mirror a virtual switch as a contact sensor with optional auto-off and MQTT publishing."
+    }
+  ]
 }
