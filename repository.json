@@ -23,6 +23,18 @@
         "MQTT",
         "LAN"
       ]
+    },
+    {
+      "name": "Goug Labs Xfinity Contact Sensor",
+      "category": "Security",
+      "location": "https://raw.githubusercontent.com/goug76/Hubitat/main/packages/production/xfinity-contact/packageManifest.json",
+      "description": "Monitor Xfinity Zigbee contact sensors with tamper, temperature, battery, passive health tracking and optional MQTT.",
+      "tags": [
+        "Zigbee",
+        "Doors & Windows",
+        "Monitoring",
+        "MQTT"
+      ]
     }
   ]
 }

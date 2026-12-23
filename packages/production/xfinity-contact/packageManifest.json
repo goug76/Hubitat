@@ -1,0 +1,18 @@
+{
+  "packageName": "Goug Labs Xfinity Contact Sensor",
+  "author": "John Goughenour",
+  "version": "1.0.0",
+  "dateReleased": "2026-12-23",
+  "releaseNotes": "First stable release. Hardware tested with Universal Electronics, Leedarson and Visonic sensors. HPM Match Up and Repair preserved preferences during development testing. Contact, tamper, temperature, battery, passive health monitoring and optional MQTT behavior are unchanged from 0.2.0.",
+  "licenseFile": "https://raw.githubusercontent.com/goug76/Hubitat/2327405e3c609c55e2570f2f85cbd04705319c50/LICENSE",
+  "documentationLink": "https://github.com/goug76/Hubitat/tree/main/packages/production/xfinity-contact",
+  "drivers": [
+    {
+      "id": "53d5ebab-086e-46cf-aab8-cc0feba045ab",
+      "name": "Goug Labs Xfinity Contact Sensor",
+      "namespace": "gouglabs",
+      "location": "https://raw.githubusercontent.com/goug76/Hubitat/2327405e3c609c55e2570f2f85cbd04705319c50/builds/drivers/xfinity-contact.groovy",
+      "required": true
+    }
+  ]
+}
