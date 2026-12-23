@@ -33,6 +33,9 @@ metadata {
         capability 'Initialize'
         attribute 'driverVersion','string'
         attribute 'mqttStatus','string'
+        attribute 'healthStatus','enum',['unknown','online','offline','disabled']
+        attribute 'lastSeen','string'
+        attribute 'batteryStatus','enum',['unknown','normal','low']
         attribute 'batteryVoltage','number'
         capability "Configuration"
         capability "Sensor"
@@ -54,7 +57,12 @@ metadata {
         input name:'batteryInterval', type:'number', title:'Battery interval (hours)', range:'1..18', defaultValue:12, description:'Maximum time between requested reports.'
         input name:'tempInterval', type:'number', title:'Temperature interval (minutes)', range:'0..1092', defaultValue:0, description:'0 disables periodic reports. Refresh still requests temperature.'
         input name:'tempOffset', type:'decimal', title:'Temperature offset', range:'-128..127', defaultValue:0, description:'Added in hub degrees on the next reading.'
-        input name:'mqttEnabled', type:'bool', title:'Publish retained sensor changes', defaultValue:false, description:'Uses the original stat/device_name/attribute/ topics.'
+        input name:'healthEnabled', type:'bool', title:'Monitor sensor health', defaultValue:true, description:'Check elapsed time locally without polling the sensor.'
+        input name:'quietHours', type:'number', title:'Inactivity threshold (hours)', range:'1..8760', defaultValue:24, description:'Choose a value longer than the normal reporting interval.'
+        input name:'checkMinutes', type:'number', title:'Health check interval (minutes)', range:'1..1440', defaultValue:60, description:'How often the hub checks for inactivity.'
+        input name:'lowBatteryPct', type:'number', title:'Low battery threshold (%)', range:'1..100', defaultValue:20, description:'Low at or below this estimate.'
+        input name:'mqttRetain', type:'bool', title:'Retain MQTT states', defaultValue:true, description:'Save future readings on the broker for new subscribers.'
+        input name:'mqttEnabled', type:'bool', title:'Publish sensor changes', defaultValue:false, description:'Uses the original stat/device_name/attribute/ topics.'
         input name:'mqttBroker', type:'text', title:'Broker host and port', description:'host:1883 uses plain TCP. Use ssl://host:8883 for TLS.'
         input name:'mqttUsername', type:'text', title:'MQTT username', description:'Optional broker account.'
         input name:'mqttPassword', type:'password', title:'MQTT password', description:'Optional broker password.'
@@ -64,9 +72,10 @@ metadata {
 }
 
 #include gouglabs.Logging
+#include gouglabs.Health
 #include gouglabs.MqttPublisher
 
-String driverVersion() { '0.1.1' }
+String driverVersion() { '0.2.0' }
 String glComponentVersion() { driverVersion() }
 boolean glIsDriver() { true }
 def glLogOwner() { device }
@@ -75,6 +84,44 @@ void initialize() {
     glInitLogging()
     glMqttInitialize()
     sendEvent(name:'driverVersion',value:driverVersion())
+    if (state.monitorStart == null) state.monitorStart = now()
+    glHealthEmit('lastSeen', state.lastReportMs == null ? 'Never' : glHealthTime(state.lastReportMs as long))
+    checkInactivity()
+    batteryLevel(device.currentValue('battery'))
+}
+
+// A sleepy device has no failed polls. Use elapsed silence instead of a failure counter.
+private void statusChange(String key, String value) {
+    if (device.currentValue(key) == value) return
+    glHealthEmit(key, value)
+    glLogInfo("${key} is ${value}")
+    publishChange(key, value)
+}
+
+private void batteryLevel(value) {
+    int limit = Math.max(1, Math.min(100, (settings.lowBatteryPct ?: 20) as int))
+    statusChange('batteryStatus', value == null ? 'unknown' : ((value as int) <= limit ? 'low' : 'normal'))
+}
+
+void checkInactivity() {
+    unschedule('checkInactivity')
+    if (!glHealthEnabled()) {
+        statusChange('healthStatus','disabled')
+        return
+    }
+    int minutes = Math.max(1, Math.min(1440, (settings.checkMinutes ?: 60) as int))
+    runIn(minutes * 60, 'checkInactivity', [overwrite:true])
+    long limit = Math.max(1, Math.min(8760, (settings.quietHours ?: 24) as int)) * 3600000L
+    long baseline = (state.lastReportMs != null ? state.lastReportMs : state.monitorStart) as long
+    boolean quiet = now() - baseline >= limit
+    statusChange('healthStatus', quiet ? 'offline' : (state.lastReportMs == null ? 'unknown' : 'online'))
+}
+
+private void heardSensor() {
+    long instant = now()
+    state.lastReportMs = instant
+    glHealthEmit('lastSeen', glHealthTime(instant))
+    if (glHealthEnabled()) statusChange('healthStatus','online')
 }
 
 void installed() { initialize(); transmit(configure()) }
@@ -109,7 +156,7 @@ List configure() {
 private void publishChange(String key, value) {
     if (settings.mqttEnabled == true) {
         String label = device.displayName.toLowerCase().replace(' ', '_')
-        glMqttPublish("stat/${label}/${key}/", value.toString(), true)
+        glMqttPublish("stat/${label}/${key}/", value.toString(), settings.mqttRetain != false)
     }
 }
 
@@ -133,6 +180,7 @@ private void zone(boolean open, boolean tampered) {
     String tamper = tampered ? 'detected' : 'clear'
     boolean contactChanged = changed('contact', contact)
     boolean tamperChanged = changed('tamper', tamper)
+    heardSensor()
     if (contactChanged) publishChange('contact', contact)
     if (tamperChanged) publishChange('tamper', tamper)
 }
@@ -150,6 +198,7 @@ void parse(String description) {
     if (kind.startsWith('enroll request')) {
         glLogDebug('IAS enrollment requested')
         transmit(zigbee.enrollResponse(1200))
+        heardSensor()
         return
     }
     if (kind.startsWith('zone status') || kind.startsWith('zone report')) {
@@ -195,17 +244,23 @@ private void attributeReport(cluster, Map attr) {
     if (cluster == 0x0500 && id == 2 && raw.size()==4 && n != 0xFFFF) {
         zoneBits(n, 'attribute')
     } else if (cluster == 0x0500 && id == 0 && n in [0,1]) {
+        heardSensor()
         glLogDebug("IAS enrolled=${n == 1}")
     } else if (cluster == 1 && id == 0x20 && raw.size()==2 && n > 0 && n < 255) {
         changed('batteryVoltage', n / 10.0, 'V')
         int pct = Math.max(1, Math.min(100, ((n - 23) * 100 + 3).intdiv(7)))
-        if (changed('battery',pct,'%')) publishChange('battery',pct)
+        boolean updatedBattery = changed('battery',pct,'%')
+        heardSensor()
+        batteryLevel(pct)
+        if (updatedBattery) publishChange('battery',pct)
     } else if (cluster == 0x0402 && id == 0 && raw.size()==4 && n != 0x8000) {
         BigDecimal c = (n >= 32768 ? n - 65536 : n) / 100.0
         if (c < -273.15) return
         String scale = location.temperatureScale
         BigDecimal reading = scale == 'F' ? c * 1.8 + 32 : c
         reading = (reading + ((settings.tempOffset ?: 0) as BigDecimal)).setScale(1, BigDecimal.ROUND_HALF_UP)
-        if (changed('temperature',reading,"°${scale}")) publishChange('temperature',reading)
+        boolean updatedTemp = changed('temperature',reading,"°${scale}")
+        heardSensor()
+        if (updatedTemp) publishChange('temperature',reading)
     }
 }
