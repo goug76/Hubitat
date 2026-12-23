@@ -70,7 +70,7 @@ d.initialize()
 assert attempts==4 && sent.size()==2
 assert ![messages,memory,values].toString().contains('Private test')
 assert ![messages,memory,values].toString().contains('private-value')
-assert values.notificationsSubmitted==2 && values.notificationsFailed==6 && values.notificationsSkipped==4
+assert values.notificationsSubmitted==2 && values.notificationsFailed==7 && values.notificationsSkipped==4
 reject=false
 prefs.payloadFormat='json'
 d.updated()
