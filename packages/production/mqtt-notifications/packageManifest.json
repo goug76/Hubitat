@@ -1,0 +1,18 @@
+{
+  "packageName": "Goug Labs MQTT Notifications",
+  "author": "John Goughenour",
+  "version": "1.0.0",
+  "dateReleased": "2026-12-23",
+  "releaseNotes": "First stable version based on the hub-tested 0.2.1 driver. Send plain text or timestamped JSON, track submitted, failed and skipped requests, and limit repeated MQTT warnings. Publishing starts disabled on new devices. After an upgrade, select Initialize and verify receipt on an isolated topic.",
+  "licenseFile": "https://raw.githubusercontent.com/goug76/Hubitat/967fb4e34043b4cd04769185b8f9e2250b3fad4a/LICENSE",
+  "documentationLink": "https://github.com/goug76/Hubitat/tree/main/packages/production/mqtt-notifications",
+  "drivers": [
+    {
+      "id": "86186529-b7fc-486f-bc2e-7a3f98a117d8",
+      "name": "Goug Labs MQTT Notifications",
+      "namespace": "gouglabs",
+      "location": "https://raw.githubusercontent.com/goug76/Hubitat/967fb4e34043b4cd04769185b8f9e2250b3fad4a/builds/drivers/mqtt-notifications.groovy",
+      "required": true
+    }
+  ]
+}
