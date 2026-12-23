@@ -56,7 +56,7 @@ assert values.pairingStatus=='paired' && values.consecutiveFailures==0 && jobs.p
 tv.pollTv()
 reply('audio','',401)
 reply('pair','',401)
-assert pending.empty && jobs.empty && values.pairingStatus=='unauthorized'
+assert pending.empty && jobs.isEmpty() && values.pairingStatus=='unauthorized'
 tv.pollTv()
 assert pending.empty
 prefs.pollEnabled=false
@@ -65,4 +65,4 @@ prefs.failureLimit=1
 tv.updated()
 tv.refresh()
 reply('audio','',408)
-assert jobs.empty && values.powerStatus=='unknown' && values.connectionStatus=='disconnected'
+assert jobs.isEmpty() && values.powerStatus=='unknown' && values.connectionStatus=='disconnected'
