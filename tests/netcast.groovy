@@ -66,3 +66,34 @@ tv.updated()
 tv.refresh()
 reply('audio','',408)
 assert jobs.isEmpty() && values.powerStatus=='unknown' && values.connectionStatus=='disconnected'
+prefs.pollEnabled=true
+prefs.autoPair=false
+tv.updated()
+tv.pollTv()
+reply('audio','',401)
+assert values.diagnosticStatus.contains('disabled') && pending.empty && jobs.pollTv==60
+prefs.autoPair=true
+[null,'','123'].each{pin->
+    prefs.tvKey=pin
+    tv.updated()
+    tv.pollTv()
+    reply('audio','',401)
+    assert values.diagnosticStatus.contains('six-digit') && pending.empty
+}
+prefs.tvKey='001234'
+tv.updated()
+prefs.standbySeconds=600
+tv.pollTv()
+reply('audio','',401)
+reply('pair','',408)
+tv.pollTv()
+reply('audio','',401)
+assert values.diagnosticStatus.contains('retry scheduled') && jobs.pollTv in 1..60 && pending.empty
+ctx.getVariable('state').retryAfter=0L
+tv.pollTv()
+reply('audio','',401)
+reply('pair')
+audio('audio',14,false)
+reply('input','<inputSourceName>HDMI1</inputSourceName>')
+reply('context','<mode>VolCh</mode>')
+assert values.diagnosticStatus=='Refresh complete' && values.volume==14 && jobs.pollTv==30

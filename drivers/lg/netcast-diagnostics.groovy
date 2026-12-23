@@ -1,4 +1,4 @@
-// Goug Labs LG NetCast Diagnostics 0.2.0 | MIT
+// Goug Labs LG NetCast Diagnostics 0.2.1 | MIT
 // Standalone virtual test device. Adaptive polling. Power off is inferred from loss of service.
 metadata {
     definition(name:'Goug Labs LG NetCast Diagnostics', namespace:'gouglabs', author:'John Goughenour') {
@@ -41,9 +41,10 @@ def updated(){ initialize() }
 def initialize(){
     unschedule()
     state.token = null
-    sendEvent(name:'driverVersion',value:'0.2.0')
+    sendEvent(name:'driverVersion',value:'0.2.1')
     state.locked = false
     state.retryAfter = 0L
+    state.waitForRetry=false
     state.failures = 0
     state.slow = false
     state.background = false
@@ -64,7 +65,13 @@ private void emitValue(String key, value){
 private void scheduleNext(){
     if(settings.pollEnabled!=false && settings.tvIp && !state.locked){
         int seconds = state.slow ? (settings.standbySeconds ?: 60) as int : (settings.activeSeconds ?: 30) as int
-        runIn(Math.max(state.slow ? 30 : 15,seconds),'pollTv')
+        if(state.waitForRetry){
+            long remaining=(state.retryAfter as long)-now()
+            seconds=Math.max(1,Math.ceil(remaining/1000.0) as int)
+        } else {
+            seconds=Math.max(state.slow ? 30 : 15,seconds)
+        }
+        runIn(seconds,'pollTv')
     }
 }
 def pollTv(){
@@ -111,9 +118,19 @@ private void unauthorized(String step){
         finish('Authorization failed - check key and use Pair TV')
         return
     }
-    if(settings.autoPair==false || !settings.tvKey || now() < (state.retryAfter ?: 0L)){
+    if(settings.autoPair==false){
         state.slow=true
-        finish('HTTP 401 - check pairing')
+        finish('HTTP 401 - automatic recovery disabled')
+        return
+    }
+    if(!validPairingCode()){
+        state.slow=true
+        finish('HTTP 401 - save a six-digit TV code in Preferences')
+        return
+    }
+    if(now() < (state.retryAfter ?: 0L)){
+        state.waitForRetry=true
+        finish(settings.pollEnabled==false ? 'HTTP 401 - refresh after cooldown' : 'HTTP 401 - retry scheduled after cooldown')
         return
     }
     // Never replay a key after an ambiguous response.
@@ -121,6 +138,9 @@ private void unauthorized(String step){
     state.attempted=true
     state.retryAfter=now()+60000L
     requestStep('pair')
+}
+private Boolean validPairingCode(){
+    return (settings.tvKey?.toString()?.replaceAll(/\s/,'') ?: '') ==~ /[0-9]{6}/
 }
 def showKey(){ beginTest('show') }
 def pairTV(){ beginTest('pair') }
@@ -132,6 +152,7 @@ def unmute(){ beginTest('unmuted') }
 
 private void beginTest(String action, boolean background=false){
     if(state.token){ log.warn 'NetCast busy. Wait for the current test to finish.'; return }
+    state.waitForRetry=false
     state.background=background
     state.attempted=action=='pair'
     String ip = settings.tvIp?.trim()
@@ -175,7 +196,7 @@ private void requestStep(String step){
             inner = '<name>showKey</name>'
         } else {
             String pin = settings.tvKey?.toString()?.replaceAll(/\s/,'')
-            if(!pin || !(pin ==~ /[0-9]{6}/)){ finish('Enter the six-digit pairing code and save preferences'); return }
+            if(!validPairingCode()){ finish('Enter the six-digit pairing code and save preferences'); return }
             inner = "<name>hello</name><value>${pin}</value><port>8080</port>"
         }
         params.uri = state.base + (remote ? '/command' : '/pairing')
