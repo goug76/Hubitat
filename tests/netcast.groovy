@@ -3,7 +3,7 @@ def ctx=new Binding([metadata:{c->},settings:prefs,state:[:],now:{System.nanoTim
     sendEvent:{e->values[e.name]=e.value},log:[info:{m->},warn:{m->}],
     runIn:{s,n->jobs[n]=s},unschedule:{jobs.clear()},
     asynchttpGet:{n,p,d->pending<<[p,d]},asynchttpPost:{n,p,d->pending<<[p,d]}])
-def tv=new GroovyShell(ctx).parse(new File('drivers/lg/netcast-diagnostics.groovy'))
+def tv=new GroovyShell(ctx).parse(new File('drivers/lg/netcast-diagnostics.groovy').text)
 tv.run()
 tv.installed()
 def reply={step,body='',status=200->
