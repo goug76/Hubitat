@@ -54,3 +54,4 @@ jobs:
       - run: groovy tests/hybrid.groovy
       - run: groovy tests/notifications.groovy
       - run: groovy tests/xfinity.groovy
+      - run: groovy tests/netcast.groovy
