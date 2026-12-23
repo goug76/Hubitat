@@ -1,4 +1,4 @@
-# Goug Labs MQTT Notifications 0.2.1
+# Goug Labs MQTT Notifications 1.0.0
 
 Import the [standalone driver](../../builds/drivers/mqtt-notifications.groovy) into a new Hubitat Drivers Code entry. Keep the original TOSH-SmartHome driver and rules intact while testing.
 

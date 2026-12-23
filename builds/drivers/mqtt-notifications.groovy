@@ -55,7 +55,7 @@ metadata {
 }
 
 
-String driverVersion() { '0.2.1' }
+String driverVersion() { '1.0.0' }
 String glComponentVersion() { driverVersion() }
 boolean glIsDriver() { true }
 def glLogOwner() { device }

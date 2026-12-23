@@ -36,7 +36,7 @@ def d=load()
 d.run()
 d.installed()
 d.deviceNotification('disabled')
-assert attempts==0 && values.mqttStatus=='disabled' && values.driverVersion=='0.2.1'
+assert attempts==0 && values.mqttStatus=='disabled' && values.driverVersion=='1.0.0'
 prefs.putAll([mqttEnabled:true,mqttUsername:'tester',mqttPassword:'private-value'])
 d.updated()
 assert values.mqttStatus=='invalid broker'

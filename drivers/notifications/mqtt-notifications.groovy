@@ -56,7 +56,7 @@ metadata {
 #include gouglabs.Logging
 #include gouglabs.MqttPublisher
 
-String driverVersion() { '0.2.1' }
+String driverVersion() { '1.0.0' }
 String glComponentVersion() { driverVersion() }
 boolean glIsDriver() { true }
 def glLogOwner() { device }
