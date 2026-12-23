@@ -1,7 +1,7 @@
 def values=[:], jobs=[:], pending=[], prefs=[tvIp:'192.168.1.5',tvKey:'001234']
-def ctx=new Binding([metadata:{c->},settings:prefs,state:[:],now:{System.nanoTime()},
+def ctx=new Binding([metadata:{c->},settings:prefs,state:[:],now:{System.currentTimeMillis()},device:[currentValue:{values[it]}],location:[timeZone:TimeZone.getTimeZone('UTC')],
     sendEvent:{e->values[e.name]=e.value},log:[info:{m->},warn:{m->}],
-    runIn:{s,n->jobs[n]=s},unschedule:{jobs.clear()},
+    runIn:{s,n->jobs[n]=s},unschedule:{n=null->if(n) jobs.remove(n) else jobs.clear()},
     asynchttpGet:{n,p,d->pending<<[p,d]},asynchttpPost:{n,p,d->pending<<[p,d]}])
 def tv=new GroovyShell(ctx).parse(new File('drivers/lg/netcast-diagnostics.groovy').text)
 tv.run()
@@ -34,4 +34,35 @@ audio('audio',10,false)
 assert pending.empty && values.diagnosticStatus=='Already at target'
 tv.mute()
 reply('audio','',401)
-assert pending.empty && values.diagnosticStatus.contains('401')
+assert pending[0][1].step=='pair'
+reply('pair')
+audio('audio',10,true)
+assert pending.empty && values.diagnosticStatus=='Already at target'
+assert jobs.pollTv==30
+3.times{
+    tv.pollTv()
+    reply('audio','',0)
+    if(it<2) assert values.connectionStatus=='checking'
+}
+assert values.consecutiveFailures==3 && values.powerStatus=='off' && jobs.pollTv==60
+tv.pollTv()
+reply('audio','',401)
+reply('pair')
+audio('audio',10,false)
+reply('input','<inputSourceName>HDMI1</inputSourceName>')
+reply('context','<mode>VolCh</mode>')
+assert values.connectionStatus=='connected' && values.powerStatus=='on'
+assert values.pairingStatus=='paired' && values.consecutiveFailures==0 && jobs.pollTv==30
+tv.pollTv()
+reply('audio','',401)
+reply('pair','',401)
+assert pending.empty && jobs.empty && values.pairingStatus=='unauthorized'
+tv.pollTv()
+assert pending.empty
+prefs.pollEnabled=false
+prefs.inferOff=false
+prefs.failureLimit=1
+tv.updated()
+tv.refresh()
+reply('audio','',408)
+assert jobs.empty && values.powerStatus=='unknown' && values.connectionStatus=='disconnected'

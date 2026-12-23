@@ -1,5 +1,5 @@
-// Goug Labs LG NetCast Diagnostics 0.1.0 | MIT
-// Standalone virtual test device. No scheduled polling or event listener.
+// Goug Labs LG NetCast Diagnostics 0.2.0 | MIT
+// Standalone virtual test device. Adaptive polling. Power off is inferred from loss of service.
 metadata {
     definition(name:'Goug Labs LG NetCast Diagnostics', namespace:'gouglabs', author:'John Goughenour') {
         capability 'Refresh'
@@ -11,6 +11,11 @@ metadata {
         attribute 'inputSource','string'
         attribute 'inputLabel','string'
         attribute 'uiContext','string'
+        attribute 'powerStatus','string'
+        attribute 'connectionStatus','string'
+        attribute 'pairingStatus','string'
+        attribute 'consecutiveFailures','number'
+        attribute 'lastSeen','string'
         command 'showKey'
         command 'pairTV'
         command 'volumeUp'
@@ -22,6 +27,12 @@ metadata {
         input name:'tvIp', type:'text', title:'TV LAN IPv4 address', required:true
         input name:'tvPort', type:'number', title:'TV UDAP port', defaultValue:8080, range:'1..65535'
         input name:'tvKey', type:'password', title:'Six-digit TV pairing code'
+        input name:'pollEnabled', type:'bool', title:'Automatic polling', defaultValue:true
+        input name:'activeSeconds', type:'number', title:'Active interval (seconds)', range:'15..3600', defaultValue:30
+        input name:'standbySeconds', type:'number', title:'Disconnected interval (seconds)', range:'30..86400', defaultValue:60
+        input name:'failureLimit', type:'number', title:'Misses before disconnected', range:'1..10', defaultValue:3
+        input name:'inferOff', type:'bool', title:'Infer power off after repeated missed responses', defaultValue:true
+        input name:'autoPair', type:'bool', title:'Recover automatically on HTTP 401', defaultValue:true
     }
 }
 
@@ -30,17 +41,86 @@ def updated(){ initialize() }
 def initialize(){
     unschedule()
     state.token = null
-    sendEvent(name:'driverVersion',value:'0.1.0')
+    sendEvent(name:'driverVersion',value:'0.2.0')
+    state.locked = false
+    state.retryAfter = 0L
+    state.failures = 0
+    state.slow = false
+    state.background = false
+    emitValue('powerStatus','unknown')
+    emitValue('connectionStatus','unknown')
+    emitValue('pairingStatus','unknown')
+    emitValue('consecutiveFailures',0)
+    String target = "${settings.tvIp}:${settings.tvPort ?: 8080}"
+    if(state.target!=target) state.lastContact=null
+    state.target=target
+    emitValue('lastSeen',state.lastContact ?: 'Never')
     report('Ready')
+    scheduleNext()
+}
+private void emitValue(String key, value){
+    if(device.currentValue(key)?.toString()!=value.toString()) sendEvent(name:key,value:value)
+}
+private void scheduleNext(){
+    if(settings.pollEnabled!=false && settings.tvIp && !state.locked){
+        int seconds = state.slow ? (settings.standbySeconds ?: 60) as int : (settings.activeSeconds ?: 30) as int
+        runIn(Math.max(state.slow ? 30 : 15,seconds),'pollTv')
+    }
+}
+def pollTv(){
+    if(!state.token && !state.locked && settings.pollEnabled!=false) beginTest('refresh',true)
 }
 private void report(String s){
-    sendEvent(name:'diagnosticStatus',value:s)
-    log.info "NetCast diagnostics - ${s}"
+    if(state.background && s.startsWith('Running')) return
+    if(device.currentValue('diagnosticStatus')!=s){
+        emitValue('diagnosticStatus',s)
+        if(!state.background) log.info "NetCast diagnostics - ${s}"
+    }
 }
 private void finish(String s){
     state.token = null
     unschedule()
     report(s)
+    scheduleNext()
+}
+private void missed(){
+    state.failures=(state.failures ?: 0)+1
+    state.slow=state.failures >= ((settings.failureLimit ?: 3) as int)
+    emitValue('consecutiveFailures',state.failures)
+    emitValue('connectionStatus',state.slow ? 'disconnected' : 'checking')
+    if(state.slow){
+        emitValue('powerStatus',settings.inferOff==false ? 'unknown' : 'off')
+        emitValue('pairingStatus','unknown')
+    }
+    finish(state.slow ? 'TV unreachable' : 'No response - checking')
+}
+private void reachable(){
+    state.failures=0
+    state.slow=false
+    emitValue('consecutiveFailures',0)
+    emitValue('connectionStatus','connected')
+    state.lastContact=new Date(now() as long).format('yyyy-MM-dd HH:mm:ss',location.timeZone)
+    emitValue('lastSeen',state.lastContact)
+}
+private void unauthorized(String step){
+    emitValue('pairingStatus','unauthorized')
+    emitValue('connectionStatus','unauthorized')
+    emitValue('powerStatus','unknown')
+    if(step in ['pair','show'] || state.attempted){
+        state.locked=true
+        finish('Authorization failed - check key and use Pair TV')
+        return
+    }
+    if(settings.autoPair==false || !settings.tvKey || now() < (state.retryAfter ?: 0L)){
+        state.slow=true
+        finish('HTTP 401 - check pairing')
+        return
+    }
+    // Never replay a key after an ambiguous response.
+    if(step in ['key','verify']) state.action='refresh'
+    state.attempted=true
+    state.retryAfter=now()+60000L
+    requestStep('pair')
 }
 def showKey(){ beginTest('show') }
 def pairTV(){ beginTest('pair') }
@@ -50,8 +130,10 @@ def volumeDown(){ beginTest('down') }
 def mute(){ beginTest('muted') }
 def unmute(){ beginTest('unmuted') }
 
-private void beginTest(String action){
+private void beginTest(String action, boolean background=false){
     if(state.token){ log.warn 'NetCast busy. Wait for the current test to finish.'; return }
+    state.background=background
+    state.attempted=action=='pair'
     String ip = settings.tvIp?.trim()
     def parts = ip?.tokenize('.')
     int port = (settings.tvPort ?: 8080) as int
@@ -62,16 +144,18 @@ private void beginTest(String action){
         report('Set a private LAN IPv4 address and valid port')
         return
     }
+    unschedule('pollTv')
     state.base = "http://${ip}:${port}/udap/api".toString()
     state.token = now().toString()
     state.action = action
     runIn(45,'testExpired')
     requestStep(action in ['show','pair'] ? action : 'audio')
 }
-def testExpired(){ if(state.token) finish('Timeout - refresh before trying again') }
+def testExpired(){ if(state.token) missed() }
 def verifyAudio(){ if(state.token) requestStep('verify') }
 
 private void requestStep(String step){
+    state.step=step
     def targets=[audio:'volume_info',verify:'volume_info',input:'cur_channel',context:'context_ui']
     def params=[timeout:8, headers:['User-Agent':'UDAP/2.0']]
     def data=[token:state.token,step:step]
@@ -103,25 +187,31 @@ private void requestStep(String step){
 }
 
 def netcastResponse(response,data){
-    if(!state.token || data.token!=state.token) return
+    if(!state.token || data.token!=state.token || data.step!=state.step) return
     String step=data.step
     try {
-        int code = response.getStatus()
-        if(code!=200){
-            finish(code==401 ? "HTTP 401 at ${step} - check pairing" : "${step} HTTP ${code}")
+        def code = response.getStatus()
+        if(!code || code<100 || code==408 || code==599){ missed(); return }
+        reachable()
+        if(code==401){ unauthorized(step); return }
+        if(code!=200){ finish("${step} HTTP ${code}"); return }
+        if(step=='pair'){
+            state.locked=false
+            emitValue('pairingStatus','paired')
+            requestStep('audio')
             return
         }
         if(step=='show'){ finish('Check TV for code, save preferences and run Pair TV'); return }
-        if(step=='pair'){ requestStep('audio'); return }
+
         if(step=='key'){ runIn(2,'verifyAudio'); return }
         def row = new XmlSlurper().parseText(response.getData()).dataList.data
         if(row.size()!=1){ finish("Unexpected ${step} response"); return }
         if(step=='input'){
-            sendEvent(name:'inputSource',value:row.inputSourceName.text().trim() ?: 'Unknown')
-            sendEvent(name:'inputLabel',value:row.labelName.text().trim() ?: 'Unknown')
+            emitValue('inputSource',row.inputSourceName.text().trim() ?: 'Unknown')
+            emitValue('inputLabel',row.labelName.text().trim() ?: 'Unknown')
             requestStep('context')
         } else if(step=='context'){
-            sendEvent(name:'uiContext',value:row.mode.text().trim() ?: 'Unknown')
+            emitValue('uiContext',row.mode.text().trim() ?: 'Unknown')
             finish('Refresh complete')
         } else {
             int level=row.level.text().trim().toInteger()
@@ -129,9 +219,13 @@ def netcastResponse(response,data){
             int high=row.maxLevel.text().trim().toInteger()
             String flag=row.mute.text().trim().toLowerCase()
             if(!(flag in ['true','false']) || level<low || level>high){ finish('Invalid audio reading'); return }
+            state.locked=false
+            state.retryAfter=0L
+            emitValue('powerStatus','on')
+            emitValue('pairingStatus','paired')
             String actual=flag=='true'?'muted':'unmuted'
-            sendEvent(name:'volume', value:level)
-            sendEvent(name:'mute', value:actual)
+            emitValue('volume',level)
+            emitValue('mute',actual)
             String action=state.action
             if(step=='verify'){
                 boolean ok=action=='up' ? level>state.before : action=='down' ? level<state.before : actual==action
