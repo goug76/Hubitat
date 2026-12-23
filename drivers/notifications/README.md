@@ -1,4 +1,4 @@
-# Goug Labs MQTT Notifications 0.2.0
+# Goug Labs MQTT Notifications 0.2.1
 
 Import the [standalone driver](../../builds/drivers/mqtt-notifications.groovy) into a new Hubitat Drivers Code entry. Keep the original TOSH-SmartHome driver and rules intact while testing.
 
@@ -25,3 +25,5 @@ The timestamp is Unix time in milliseconds at serialization. The sender omits de
 - Skipped counts commands received while disabled or with blank messages.
 
 Reset Statistics clears the counters without sending a notification or changing settings. Test on an isolated topic before changing a live announcement routine.
+
+Every detected failure still counts. To test warning suppression, send several messages to an unused broker port within 60 seconds, then restore the port and send a fresh message. Expect one warning per distinct error and one recovery entry with info logging enabled.

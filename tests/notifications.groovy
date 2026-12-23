@@ -36,7 +36,7 @@ def d=load()
 d.run()
 d.installed()
 d.deviceNotification('disabled')
-assert attempts==0 && values.mqttStatus=='disabled' && values.driverVersion=='0.2.0'
+assert attempts==0 && values.mqttStatus=='disabled' && values.driverVersion=='0.2.1'
 prefs.putAll([mqttEnabled:true,mqttUsername:'tester',mqttPassword:'private-value'])
 d.updated()
 assert values.mqttStatus=='invalid broker'
@@ -87,5 +87,27 @@ prefs.payloadFormat='text'
 d.initialize()
 d.deviceNotification(body)
 assert sent.last()==['test/Notify',body] && values.notificationsSubmitted==1
+messages.clear()
+fail=true
+def countLog={ phrase -> messages.count { it.contains(phrase) } }
+3.times { d.deviceNotification(body) }
+assert values.notificationsFailed==3 && countLog('MQTT connect failed')==1
+clock+=59999L
+d.initialize()
+d.deviceNotification(body)
+assert countLog('MQTT connect failed')==1
+clock++
+d.deviceNotification(body)
+assert countLog('MQTT connect failed')==2 && values.notificationsFailed==5
+2.times { d.mqttClientStatus('Error: not authorized private-value') }
+assert countLog('callback reported authentication rejected')==1
+assert countLog('submission recovered')==0
+fail=false
+2.times { d.deviceNotification(body) }
+assert countLog('submission recovered')==1 && sent.size()==6
+fail=true
+d.deviceNotification(body)
+assert countLog('MQTT connect failed')==3 && values.notificationsFailed==6
+assert ![memory,messages].toString().contains('private-value')
 d.uninstalled()
 assert jobs.isEmpty() && !connected
