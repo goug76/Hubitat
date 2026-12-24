@@ -66,3 +66,7 @@ jobs:
         run: ./tests/netcast-services.ps1
       - shell: pwsh
         run: ./tests/netcast-services.ps1
+      - shell: powershell
+        run: ./tools/lg/Watch-NetCastEvents.ps1 -SelfTest
+      - shell: pwsh
+        run: ./tools/lg/Watch-NetCastEvents.ps1 -SelfTest
