@@ -1,4 +1,4 @@
-// Goug Labs LG NetCast Diagnostics 0.2.2 | MIT
+// Goug Labs LG NetCast Diagnostics 0.2.3 | MIT
 // Standalone virtual test device. Adaptive polling. Power off is inferred from loss of service.
 metadata {
     definition(name:'Goug Labs LG NetCast Diagnostics', namespace:'gouglabs', author:'John Goughenour') {
@@ -42,7 +42,7 @@ def updated(){ initialize() }
 def initialize(){
     unschedule()
     state.token = null
-    sendEvent(name:'driverVersion',value:'0.2.2')
+    sendEvent(name:'driverVersion',value:'0.2.3')
     state.locked = false
     state.retryAfter = 0L
     state.waitForRetry=false
@@ -95,7 +95,7 @@ private void finish(String s){
 private void pairResult(String result){
     String mode=state.action=='pair' ? 'Manual' : 'Automatic'
     String msg="${mode} pairing - ${result}"
-    emitValue('lastPairResult',msg)
+    sendEvent(name:'lastPairResult',value:msg,isStateChange:true)
     log.info "NetCast ${msg}"
 }
 private void missed(){
@@ -155,7 +155,7 @@ private void unauthorized(String step){
 def recoverPair(){
     if(!state.token || state.step!='waitingForPair') return
     state.retryAfter=(now() as long)+60000L
-    pairResult('Sending request')
+    log.info 'NetCast automatic pairing - sending request'
     requestStep('pair')
 }
 private Boolean validPairingCode(){

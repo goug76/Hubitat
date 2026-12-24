@@ -1,7 +1,7 @@
 long clock=1798060000000L
 def values=[:], jobs=[:], pending=[], prefs=[tvIp:'192.168.1.5',tvKey:'001234']
 def ctx=new Binding([metadata:{c->},settings:prefs,state:[:],now:{++clock},device:[currentValue:{values[it]}],location:[timeZone:TimeZone.getTimeZone('UTC')],
-    sendEvent:{e->values[e.name]=e.value},log:[info:{m->},warn:{m->}],
+    sendEvent:{e->if(e.name=='lastPairResult' && e.value.contains('HTTP')) assert e.isStateChange; values[e.name]=e.value},log:[info:{m->},warn:{m->}],
     runIn:{s,n->jobs[n]=s},unschedule:{n=null->if(n) jobs.remove(n) else jobs.clear()},
     asynchttpGet:{n,p,d->pending<<[p,d]},asynchttpPost:{n,p,d->pending<<[p,d]}])
 def tv=new GroovyShell(ctx).parse(new File('drivers/lg/netcast-diagnostics.groovy').text)
@@ -58,6 +58,8 @@ assert values.consecutiveFailures==3 && values.powerStatus=='off' && jobs.pollTv
 tv.pollTv()
 reply('audio','',401)
 tick('recoverPair')
+assert values.lastPairResult=='Automatic pairing - HTTP 200'
+assert pending[0][1].step=='pair'
 reply('pair')
 tick('confirmPair')
 audio('audio',10,false)
