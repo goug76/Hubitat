@@ -1,10 +1,13 @@
 long clock=1798060000000L
 def values=[:], jobs=[:], pending=[], prefs=[tvIp:'192.168.1.5',tvKey:'001234']
-def ctx=new Binding([metadata:{c->},settings:prefs,state:[:],now:{++clock},device:[currentValue:{values[it]}],location:[timeZone:TimeZone.getTimeZone('UTC')],
+def wakes=[]
+def ctx=new Binding([sendHubCommand:{wakes<<it.cmd},metadata:{c->},settings:prefs,state:[:],now:{++clock},device:[currentValue:{values[it]}],location:[timeZone:TimeZone.getTimeZone('UTC')],
     sendEvent:{e->if(e.name=='lastPairResult' && e.value.contains('HTTP')) assert e.isStateChange; values[e.name]=e.value},log:[info:{m->},warn:{m->}],
     runIn:{s,n->jobs[n]=s},unschedule:{n=null->if(n) jobs.remove(n) else jobs.clear()},
     asynchttpGet:{n,p,d->pending<<[p,d]},asynchttpPost:{n,p,d->pending<<[p,d]}])
-def tv=new GroovyShell(ctx).parse(new File('drivers/lg/netcast-diagnostics.groovy').text)
+def shell=new GroovyShell(ctx)
+shell.evaluate('package hubitat.device; enum Protocol { LAN }; class HubAction { String cmd; HubAction(String c, p){cmd=c} }; return null')
+def tv=shell.parse(new File('drivers/lg/netcast-diagnostics.groovy').text)
 tv.run()
 tv.installed()
 def tick={name->
@@ -122,3 +125,50 @@ reply('audio','',401)
 tv.initialize()
 tv.recoverPair()
 assert pending.empty && jobs.pollTv==30
+tv.wakeOnLan()
+assert wakes.empty
+prefs.enableWake=true
+prefs.wakeMac='invalid'
+tv.wakeOnLan()
+assert wakes.empty
+prefs.wakeMac='02:01:aa:bb:cc:dd'
+tv.wakeOnLan()
+assert wakes==['wake on lan 0201AABBCCDD']
+tick('checkRemoteStatus')
+audio('audio',14,false)
+reply('input','<inputSourceName>Antenna</inputSourceName><displayMajor>11</displayMajor><displayMinor>1</displayMinor><chname>Local</chname><progName>News</progName>')
+reply('context','<mode>VolCh</mode>')
+assert values.channel=='11.1' && values.currentProgram=='News'
+def hdmi={
+    reply('input','<inputSourceName>HDMI1</inputSourceName><displayMajor>65520</displayMajor><displayMinor>-16</displayMinor><inputSourceIdx>3</inputSourceIdx><inputSourceType>6</inputSourceType>')
+    reply('context','<mode>VolCh</mode>')
+}
+tv.sendRemoteKey(16)
+assert pending.empty
+[up:12,down:13,left:14,right:15,ok:20,home:21,back:23,exitMenu:412,channelUp:27,channelDown:28,play:33,pause:34,stop:35,fastForward:36,rewind:37].each{k,v->
+    tv."${k}"()
+    assert pending[0][0].body.contains("<value>$v</value>".toString())
+    reply('key')
+    tick('checkRemoteStatus')
+    audio('audio',14,false)
+    hdmi()
+    assert values.channel=='Unknown' && values.currentProgram=='Unknown' && values.inputSourceIndex=='3'
+}
+tv.powerOff()
+audio('audio',14,false)
+assert pending[0][0].body.contains('<value>1</value>')
+reply('key','',401)
+tick('recoverPair')
+reply('pair')
+tick('confirmPair')
+audio('audio',14,false)
+hdmi()
+assert pending.empty && values.powerStatus=='on'
+tv.sendRemoteKey(1)
+audio('audio',14,false)
+reply('key','',408)
+assert jobs.checkRemoteStatus==6 && pending.empty && values.powerStatus=='on'
+tick('checkRemoteStatus')
+reply('audio','',0)
+2.times{tick('pollTv');reply('audio','',0)}
+assert values.powerStatus=='off' && pending.empty

@@ -1,4 +1,4 @@
-// Goug Labs LG NetCast Diagnostics 0.2.3 | MIT
+// Goug Labs LG NetCast Diagnostics 0.3.0 | MIT
 // Standalone virtual test device. Adaptive polling. Power off is inferred from loss of service.
 metadata {
     definition(name:'Goug Labs LG NetCast Diagnostics', namespace:'gouglabs', author:'John Goughenour') {
@@ -17,6 +17,31 @@ metadata {
         attribute 'consecutiveFailures','number'
         attribute 'lastPairResult','string'
         attribute 'lastSeen','string'
+        attribute 'channel','string'
+        attribute 'majorChannel','string'
+        attribute 'minorChannel','string'
+        attribute 'channelName','string'
+        attribute 'currentProgram','string'
+        attribute 'inputSourceIndex','string'
+        attribute 'inputSourceType','string'
+        command 'up'
+        command 'down'
+        command 'left'
+        command 'right'
+        command 'ok'
+        command 'home'
+        command 'back'
+        command 'exitMenu'
+        command 'channelUp'
+        command 'channelDown'
+        command 'play'
+        command 'pause'
+        command 'stop'
+        command 'fastForward'
+        command 'rewind'
+        command 'powerOff'
+        command 'wakeOnLan'
+        command 'sendRemoteKey', [[name:'LG decimal key code', type:'NUMBER']]
         command 'showKey'
         command 'pairTV'
         command 'volumeUp'
@@ -25,6 +50,8 @@ metadata {
         command 'unmute'
     }
     preferences {
+        input name:'enableWake', type:'bool', title:'Enable experimental Wake-on-LAN', defaultValue:false
+        input name:'wakeMac', type:'text', title:'TV network adapter MAC address (optional)'
         input name:'tvIp', type:'text', title:'TV LAN IPv4 address', required:true
         input name:'tvPort', type:'number', title:'TV UDAP port', defaultValue:8080, range:'1..65535'
         input name:'tvKey', type:'password', title:'Six-digit TV pairing code'
@@ -42,7 +69,7 @@ def updated(){ initialize() }
 def initialize(){
     unschedule()
     state.token = null
-    sendEvent(name:'driverVersion',value:'0.2.3')
+    sendEvent(name:'driverVersion',value:'0.3.0')
     state.locked = false
     state.retryAfter = 0L
     state.waitForRetry=false
@@ -99,6 +126,10 @@ private void pairResult(String result){
     log.info "NetCast ${msg}"
 }
 private void missed(){
+    if(state.step=='key' && state.action in ['shutdown','remote']){
+        afterRemote('Key response missing - checking status without replay')
+        return
+    }
     if(state.step=='pair') pairResult('No response')
 
     state.failures=(state.failures ?: 0)+1
@@ -145,7 +176,10 @@ private void unauthorized(String step){
         return
     }
     // Never replay a key after an ambiguous response.
-    if(step in ['key','verify']) state.action='refresh'
+    if(step in ['key','verify']){
+        state.action='refresh'
+        log.warn 'NetCast key unconfirmed - restoring authorization without resending'
+    }
     state.attempted=true
     // Leave the 401 callback before starting the same POST used by Pair TV.
     state.step='waitingForPair'
@@ -161,6 +195,76 @@ def recoverPair(){
 private Boolean validPairingCode(){
     return (settings.tvKey?.toString()?.replaceAll(/\s/,'') ?: '') ==~ /[0-9]{6}/
 }
+def up(){ sendRemoteKey(12) }
+def down(){ sendRemoteKey(13) }
+def left(){ sendRemoteKey(14) }
+def right(){ sendRemoteKey(15) }
+def ok(){ sendRemoteKey(20) }
+def home(){ sendRemoteKey(21) }
+def back(){ sendRemoteKey(23) }
+def exitMenu(){ sendRemoteKey(412) }
+def channelUp(){ sendRemoteKey(27) }
+def channelDown(){ sendRemoteKey(28) }
+def play(){ sendRemoteKey(33) }
+def pause(){ sendRemoteKey(34) }
+def stop(){ sendRemoteKey(35) }
+def fastForward(){ sendRemoteKey(36) }
+def rewind(){ sendRemoteKey(37) }
+def powerOff(){ sendRemoteKey(1) }
+def sendRemoteKey(code){
+    if(state.token){ log.warn 'NetCast busy - key skipped'; return }
+    String raw=code?.toString()?.trim()
+    if(!raw || !(raw ==~ /[0-9]{1,3}/)){ report('Enter a documented integer key'); return }
+    int k=raw.toInteger()
+    if(!(k in 1..15 || k in 20..52 || k in 400..417)){ report('Unsupported remote key'); return }
+    state.remoteCode=k
+    // Power requires a fresh successful read. Navigation can go straight to the TV.
+    beginTest(k==1 ? 'shutdown' : 'remote')
+}
+
+def wakeOnLan(){
+    if(state.token){ log.warn 'NetCast busy - wake skipped'; return }
+    state.background=false
+    if(settings.enableWake!=true){ report('Wake-on-LAN disabled'); return }
+    String mac=settings.wakeMac?.toString()?.replaceAll(/[: -]/,'')?.toUpperCase()
+    if(!mac || !(mac ==~ /[0-9A-F]{12}/) || mac=='000000000000' || mac=='FFFFFFFFFFFF'){
+        report('Check the TV MAC address')
+        return
+    }
+    try {
+        sendHubCommand(new hubitat.device.HubAction("wake on lan ${mac}".toString(),hubitat.device.Protocol.LAN))
+        report('Wake requested - checking in 20 seconds')
+        runIn(20,'checkRemoteStatus')
+    } catch(Exception ignored){ report('Unable to send wake request') }
+}
+def checkRemoteStatus(){
+    if(!state.token) beginTest('refresh',true)
+}
+private void afterRemote(String message){
+    boolean power=state.action=='shutdown'
+    finish(message)
+    runIn(power ? 6 : 2,'checkRemoteStatus')
+}
+private String channelPart(String preferred,String fallback){
+    String n=preferred?.trim() ?: fallback?.trim()
+    if(!n || !(n ==~ /[0-9]{1,5}/) || n.toInteger()>=65520) return ''
+    return n
+}
+private void readChannel(row){
+    String src=row.inputSourceName.text().trim()
+    String major=channelPart(row.displayMajor.text(),row.major.text())
+    String minor=channelPart(row.displayMinor.text(),row.minor.text())
+    boolean tuner=major && !(src.toUpperCase() ==~ /^(HDMI|AV|RGB|COMPONENT|USB|PC).*/)
+    String channel=tuner ? (minor && minor!='0' ? major+'.'+minor : major) : 'Unknown'
+    emitValue('channel',channel)
+    emitValue('majorChannel',tuner ? major : 'Unknown')
+    emitValue('minorChannel',tuner && minor ? minor : 'Unknown')
+    emitValue('channelName',tuner ? (row.chname.text().trim() ?: 'Unknown') : 'Unknown')
+    emitValue('currentProgram',tuner ? (row.progName.text().trim() ?: 'Unknown') : 'Unknown')
+    emitValue('inputSourceIndex',row.inputSourceIdx.text().trim() ?: 'Unknown')
+    emitValue('inputSourceType',row.inputSourceType.text().trim() ?: 'Unknown')
+}
+
 def showKey(){ beginTest('show') }
 def pairTV(){ beginTest('pair') }
 def refresh(){ beginTest('refresh') }
@@ -189,7 +293,10 @@ private void beginTest(String action, boolean background=false){
     state.token = now().toString()
     state.action = action
     runIn(45,'testExpired')
-    requestStep(action in ['show','pair'] ? action : 'audio')
+    if(action=='remote'){
+        state.keyCode=state.remoteCode
+        requestStep('key')
+    } else requestStep(action in ['show','pair'] ? action : 'audio')
 }
 def confirmPair(){
     if(state.token && state.step=='waitingForAudio') requestStep('audio')
@@ -250,10 +357,15 @@ def netcastResponse(response,data){
         }
         if(step=='show'){ finish('Check TV for code, save preferences and run Pair TV'); return }
 
+        if(step=='key' && state.action in ['shutdown','remote']){
+            afterRemote(state.action=='shutdown' ? 'Power requested - checking availability' : 'Key accepted - checking status')
+            return
+        }
         if(step=='key'){ runIn(2,'verifyAudio'); return }
         def row = new XmlSlurper().parseText(response.getData()).dataList.data
         if(row.size()!=1){ finish("Unexpected ${step} response"); return }
         if(step=='input'){
+            readChannel(row)
             emitValue('inputSource',row.inputSourceName.text().trim() ?: 'Unknown')
             emitValue('inputLabel',row.labelName.text().trim() ?: 'Unknown')
             requestStep('context')
@@ -274,7 +386,10 @@ def netcastResponse(response,data){
             emitValue('volume',level)
             emitValue('mute',actual)
             String action=state.action
-            if(step=='verify'){
+            if(action=='shutdown'){
+                state.keyCode=1
+                requestStep('key')
+            } else if(step=='verify'){
                 boolean ok=action=='up' ? level>state.before : action=='down' ? level<state.before : actual==action
                 finish(ok ? 'Change confirmed' : 'Change unconfirmed - check TV')
             } else if(action in ['refresh','pair']){
