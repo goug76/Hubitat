@@ -154,6 +154,8 @@ assert pending.empty
     hdmi()
     assert values.channel=='Unknown' && values.currentProgram=='Unknown' && values.inputSourceIndex=='3'
 }
+prefs.inferOff=true
+prefs.failureLimit=3
 tv.powerOff()
 audio('audio',14,false)
 assert pending[0][0].body.contains('<value>1</value>')
@@ -170,5 +172,6 @@ reply('key','',408)
 assert jobs.checkRemoteStatus==6 && pending.empty && values.powerStatus=='on'
 tick('checkRemoteStatus')
 reply('audio','',0)
+assert values.powerStatus=="on" && values.connectionStatus=="checking"
 2.times{tick('pollTv');reply('audio','',0)}
 assert values.powerStatus=='off' && pending.empty
