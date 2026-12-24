@@ -3,7 +3,7 @@ def values=[:], jobs=[:], pending=[], prefs=[tvIp:'192.168.1.5',tvKey:'001234']
 def wakes=[]
 def ctx=new Binding([sendHubCommand:{wakes<<it.cmd},metadata:{c->},settings:prefs,state:[:],now:{++clock},device:[currentValue:{values[it]}],location:[timeZone:TimeZone.getTimeZone('UTC')],
     sendEvent:{e->if(e.name=='lastPairResult' && e.value.contains('HTTP')) assert e.isStateChange; values[e.name]=e.value},log:[info:{m->},warn:{m->}],
-    runIn:{s,n->jobs[n]=s},unschedule:{n=null->if(n) jobs.remove(n) else jobs.clear()},
+    runInMillis:{ms,n->jobs[n]=ms/1000.0},runIn:{s,n->jobs[n]=s},unschedule:{n=null->if(n) jobs.remove(n) else jobs.clear()},
     asynchttpGet:{n,p,d->pending<<[p,d]},asynchttpPost:{n,p,d->pending<<[p,d]}])
 def shell=new GroovyShell(ctx)
 shell.evaluate('package hubitat.device; enum Protocol { LAN }; class HubAction { String cmd; HubAction(String c, p){cmd=c} }; return null')
@@ -12,7 +12,7 @@ tv.run()
 tv.installed()
 def tick={name->
     assert jobs.containsKey(name)
-    clock+=jobs.remove(name)*1000L
+    clock+=(jobs.remove(name)*1000L) as long
     tv."${name}"()
 }
 def reply={step,body='',status=200->
@@ -34,8 +34,8 @@ assert values.inputSource=='HDMI1' && values.uiContext=='VolCh'
     audio('audio',values.volume,values.mute=='muted')
     assert pending[0][0].body.contains("<value>$k</value>".toString())
     reply('key')
-    assert jobs.verifyAudio==2
-    tv.verifyAudio()
+    assert jobs.verifyBurst==0.5
+    tick('verifyBurst')
     audio('verify',v,m)
     assert values.diagnosticStatus=='Change confirmed'
 }
@@ -149,10 +149,13 @@ assert pending.empty
     tv."${k}"()
     assert pending[0][0].body.contains("<value>$v</value>".toString())
     reply('key')
-    tick('checkRemoteStatus')
-    audio('audio',14,false)
-    hdmi()
-    assert values.channel=='Unknown' && values.currentProgram=='Unknown' && values.inputSourceIndex=='3'
+    assert jobs.verifyBurst==1
+    tick('verifyBurst')
+    if(v in 12..15) reply('context','<mode>TouchPad</mode>')
+    else if(v in [27,28]) reply('input','<inputSourceName>HDMI1</inputSourceName><inputSourceIdx>3</inputSourceIdx>')
+    else hdmi()
+    assert pending.empty
+
 }
 prefs.inferOff=true
 prefs.failureLimit=3
@@ -169,9 +172,67 @@ assert pending.empty && values.powerStatus=='on'
 tv.sendRemoteKey(1)
 audio('audio',14,false)
 reply('key','',408)
-assert jobs.checkRemoteStatus==6 && pending.empty && values.powerStatus=='on'
+assert jobs.checkRemoteStatus==3 && pending.empty && values.powerStatus=='on'
 tick('checkRemoteStatus')
 reply('audio','',0)
 assert values.powerStatus=="on" && values.connectionStatus=="checking"
 2.times{tick('pollTv');reply('audio','',0)}
 assert values.powerStatus=='off' && pending.empty
+tv.initialize()
+5.times{tv.volumeUp()}
+assert pending.size()==1
+audio('audio',10,false)
+def first=pending[0][1]
+5.times{i->
+    assert pending.size()==1 && pending[0][0].body.contains('<value>24</value>')
+    reply('key')
+    if(i==0) tv.netcastResponse([getStatus:{200}],first)
+}
+assert pending.empty && jobs.verifyBurst==0.5
+clock+=250
+tv.volumeDown()
+assert !jobs.containsKey('verifyBurst') && pending[0][0].body.contains('<value>25</value>')
+reply('key')
+tv.verifyBurst()
+assert pending.empty
+tick('verifyBurst')
+audio('verify',14,false)
+assert pending.empty && values.diagnosticStatus=='Change confirmed'
+tv.pollTv()
+tv.left()
+tv.channelUp()
+tv.mute()
+tv.mute()
+audio('audio',14,false)
+hdmi()
+[14,27].each{k->
+    assert pending.size()==1 && pending[0][0].body.contains("<value>$k</value>".toString())
+    reply('key')
+}
+tick('verifyBurst')
+hdmi()
+audio('audio',14,false)
+reply('key')
+tick('verifyBurst')
+audio('verify',14,true)
+audio('audio',14,true)
+assert pending.empty && values.diagnosticStatus=='Already at target'
+tv.right()
+tv.ok()
+tv.powerOff()
+reply('key','',408)
+assert pending.empty
+tick('checkRemoteStatus')
+audio('audio',14,false)
+hdmi()
+assert pending.empty
+tv.volumeUp()
+tv.volumeUp()
+audio('audio',100,false)
+audio('audio',100,false)
+assert pending.empty
+tv.up()
+tv.down()
+tv.initialize()
+reply('key')
+assert pending.empty && jobs.pollTv==30

@@ -1,4 +1,4 @@
-// Goug Labs LG NetCast Diagnostics 0.3.0 | MIT
+// Goug Labs LG NetCast Diagnostics 0.3.2 | MIT
 // Standalone virtual test device. Adaptive polling. Power off is inferred from loss of service.
 metadata {
     definition(name:'Goug Labs LG NetCast Diagnostics', namespace:'gouglabs', author:'John Goughenour') {
@@ -68,8 +68,9 @@ def installed(){ initialize() }
 def updated(){ initialize() }
 def initialize(){
     unschedule()
+    state.buttons=[]
     state.token = null
-    sendEvent(name:'driverVersion',value:'0.3.0')
+    sendEvent(name:'driverVersion',value:'0.3.2')
     state.locked = false
     state.retryAfter = 0L
     state.waitForRetry=false
@@ -114,6 +115,7 @@ private void report(String s){
     }
 }
 private void finish(String s){
+    state.buttons=[]
     state.token = null
     unschedule()
     report(s)
@@ -175,8 +177,9 @@ private void unauthorized(String step){
         finish(settings.pollEnabled==false ? 'HTTP 401 - refresh after cooldown' : 'HTTP 401 - retry scheduled after cooldown')
         return
     }
+    state.buttons=[]
     // Never replay a key after an ambiguous response.
-    if(step in ['key','verify']){
+    if(step in ['key','verify'] || state.action=='remote'){
         state.action='refresh'
         log.warn 'NetCast key unconfirmed - restoring authorization without resending'
     }
@@ -212,14 +215,15 @@ def fastForward(){ sendRemoteKey(36) }
 def rewind(){ sendRemoteKey(37) }
 def powerOff(){ sendRemoteKey(1) }
 def sendRemoteKey(code){
-    if(state.token){ log.warn 'NetCast busy - key skipped'; return }
+
     String raw=code?.toString()?.trim()
     if(!raw || !(raw ==~ /[0-9]{1,3}/)){ report('Enter a documented integer key'); return }
     int k=raw.toInteger()
     if(!(k in 1..15 || k in 20..52 || k in 400..417)){ report('Unsupported remote key'); return }
-    state.remoteCode=k
-    // Power requires a fresh successful read. Navigation can go straight to the TV.
-    beginTest(k==1 ? 'shutdown' : 'remote')
+    if(k==1){ beginTest('shutdown'); return }
+    if(k==24){ volumeUp(); return }
+    if(k==25){ volumeDown(); return }
+    enqueueButton('remote',k)
 }
 
 def wakeOnLan(){
@@ -243,7 +247,7 @@ def checkRemoteStatus(){
 private void afterRemote(String message){
     boolean power=state.action=='shutdown'
     finish(message)
-    runIn(power ? 6 : 2,'checkRemoteStatus')
+    runIn(power ? 3 : 2,'checkRemoteStatus')
 }
 private String channelPart(String preferred,String fallback){
     String n=preferred?.trim() ?: fallback?.trim()
@@ -265,13 +269,90 @@ private void readChannel(row){
     emitValue('inputSourceType',row.inputSourceType.text().trim() ?: 'Unknown')
 }
 
+// Keep one request in flight. Never save power commands for later.
+private void enqueueButton(String action, int key=0){
+    if(state.token && (state.action in ['shutdown','pair','show'] || state.attempted)){
+        log.warn 'NetCast pairing or powering down - button ignored'
+        return
+    }
+    List q=(state.buttons ?: []).toList()
+    if(q.size()>=20){ log.warn 'NetCast queue full - button ignored'; return }
+    q << [action:action,key:key,at:now()]
+    state.buttons=q
+    if(!state.token) startNextButton()
+    else if(state.step=='settle') continueBurst()
+}
+private Map takeButton(){
+    List q=(state.buttons ?: []).toList()
+    if(!q) return null
+    Map item=q.remove(0)
+    if(now()-item.at>10000L){
+        state.buttons=[]
+        log.warn 'NetCast discarded stale button presses'
+        return null
+    }
+    state.buttons=q
+    return item
+}
+private void startNextButton(){
+    Map item=takeButton()
+    if(!item){ scheduleNext(); return }
+    state.remoteCode=item.key
+    beginTest(item.action)
+}
+private void completeButton(String message){
+    state.token=null
+    unschedule()
+    report(message)
+    startNextButton()
+}
+private boolean continueBurst(){
+    if(!state.buttons) return false
+    String next=state.buttons[0].action
+    boolean volume=state.action in ['up','down']
+    if(!(volume && next in ['up','down']) && !(state.action=='remote' && next=='remote')) return false
+    Map item=takeButton()
+    if(!item) return false
+    unschedule('verifyBurst')
+    if(volume){
+        state.keyCode=item.action=='up' ? 24 : 25
+        state.expected=Math.max(state.low as int,Math.min(state.high as int,(state.expected as int)+(state.keyCode==24 ? 1 : -1)))
+    } else state.keyCode=item.key
+    requestStep('key')
+    return true
+}
+private void buttonAccepted(){
+    if(state.action=='remote'){
+        if(state.keyCode in [26]) state.readAudio=true
+        else if(state.keyCode in [27,28,47,403,404] || state.keyCode in 2..11) state.readInput=true
+        else {
+            state.readContext=true
+            if(!(state.keyCode in 12..15)) state.readInput=true
+        }
+    }
+    if(continueBurst()) return
+    int delay=(state.readInput || state.readContext) ? 1000 : 500
+    state.step='settle'
+    state.due=now()+delay
+    runInMillis(delay,'verifyBurst')
+}
+def verifyBurst(){
+    if(!state.token || state.step!='settle') return
+    long left=state.due-now()
+    if(left>0){ runInMillis(left as int,'verifyBurst'); return }
+    if(state.action!='remote') requestStep('verify')
+    else if(state.readAudio) requestStep('audio')
+    else if(state.readInput) requestStep('input')
+    else requestStep('context')
+}
+
 def showKey(){ beginTest('show') }
 def pairTV(){ beginTest('pair') }
 def refresh(){ beginTest('refresh') }
-def volumeUp(){ beginTest('up') }
-def volumeDown(){ beginTest('down') }
-def mute(){ beginTest('muted') }
-def unmute(){ beginTest('unmuted') }
+def volumeUp(){ enqueueButton('up') }
+def volumeDown(){ enqueueButton('down') }
+def mute(){ enqueueButton('muted') }
+def unmute(){ enqueueButton('unmuted') }
 
 private void beginTest(String action, boolean background=false){
     if(state.token){ log.warn 'NetCast busy. Wait for the current test to finish.'; return }
@@ -291,6 +372,9 @@ private void beginTest(String action, boolean background=false){
     unschedule('pollTv')
     state.base = "http://${ip}:${port}/udap/api".toString()
     state.token = now().toString()
+    state.readAudio=false
+    state.readInput=false
+    state.readContext=false
     state.action = action
     runIn(45,'testExpired')
     if(action=='remote'){
@@ -302,13 +386,14 @@ def confirmPair(){
     if(state.token && state.step=='waitingForAudio') requestStep('audio')
 }
 def testExpired(){ if(state.token) missed() }
-def verifyAudio(){ if(state.token) requestStep('verify') }
+
 
 private void requestStep(String step){
+    state.serial=(state.serial ?: 0)+1
     state.step=step
     def targets=[audio:'volume_info',verify:'volume_info',input:'cur_channel',context:'context_ui']
     def params=[timeout:8, headers:['User-Agent':'UDAP/2.0']]
-    def data=[token:state.token,step:step]
+    def data=[token:state.token,step:step,serial:state.serial]
     report("Running ${step}")
     try {
         if(targets[step]){
@@ -340,7 +425,7 @@ private void requestStep(String step){
 }
 
 def netcastResponse(response,data){
-    if(!state.token || data.token!=state.token || data.step!=state.step) return
+    if(!state.token || data.token!=state.token || data.step!=state.step || data.serial!=state.serial) return
     String step=data.step
     try {
         def code = response.getStatus()
@@ -357,21 +442,22 @@ def netcastResponse(response,data){
         }
         if(step=='show'){ finish('Check TV for code, save preferences and run Pair TV'); return }
 
-        if(step=='key' && state.action in ['shutdown','remote']){
+        if(step=='key' && state.action=='shutdown'){
             afterRemote(state.action=='shutdown' ? 'Power requested - checking availability' : 'Key accepted - checking status')
             return
         }
-        if(step=='key'){ runIn(2,'verifyAudio'); return }
+        if(step=='key'){ buttonAccepted(); return }
         def row = new XmlSlurper().parseText(response.getData()).dataList.data
         if(row.size()!=1){ finish("Unexpected ${step} response"); return }
         if(step=='input'){
             readChannel(row)
             emitValue('inputSource',row.inputSourceName.text().trim() ?: 'Unknown')
             emitValue('inputLabel',row.labelName.text().trim() ?: 'Unknown')
-            requestStep('context')
+            if(state.action=='remote' && !state.readContext) completeButton('Input refreshed')
+            else requestStep('context')
         } else if(step=='context'){
             emitValue('uiContext',row.mode.text().trim() ?: 'Unknown')
-            finish('Refresh complete')
+            completeButton('Refresh complete')
         } else {
             int level=row.level.text().trim().toInteger()
             int low=row.minLevel.text().trim().toInteger()
@@ -386,18 +472,24 @@ def netcastResponse(response,data){
             emitValue('volume',level)
             emitValue('mute',actual)
             String action=state.action
-            if(action=='shutdown'){
+            if(action=='remote'){
+                if(state.readInput) requestStep('input')
+                else if(state.readContext) requestStep('context')
+                else completeButton('Audio refreshed')
+            } else if(action=='shutdown'){
                 state.keyCode=1
                 requestStep('key')
             } else if(step=='verify'){
-                boolean ok=action=='up' ? level>state.before : action=='down' ? level<state.before : actual==action
-                finish(ok ? 'Change confirmed' : 'Change unconfirmed - check TV')
+                boolean ok=(action in ['up','down']) ? level==state.expected : actual==action
+                completeButton(ok ? 'Change confirmed' : 'Change unconfirmed - check TV')
             } else if(action in ['refresh','pair']){
                 requestStep('input')
             } else if(action==actual || (action=='up' && level==high) || (action=='down' && level==low)){
-                finish('Already at target')
+                completeButton('Already at target')
             } else {
-                state.before=level
+                state.low=low
+                state.high=high
+                state.expected=level+(action=='up' ? 1 : -1)
                 state.keyCode=action=='up'?24:action=='down'?25:26
                 requestStep('key')
             }
