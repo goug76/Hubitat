@@ -1,4 +1,4 @@
-// Goug Labs LG NetCast Diagnostics 0.3.2 | MIT
+// Goug Labs LG NetCast Diagnostics 0.3.3 | MIT
 // Standalone virtual test device. Adaptive polling. Power off is inferred from loss of service.
 metadata {
     definition(name:'Goug Labs LG NetCast Diagnostics', namespace:'gouglabs', author:'John Goughenour') {
@@ -42,6 +42,12 @@ metadata {
         command 'powerOff'
         command 'wakeOnLan'
         command 'sendRemoteKey', [[name:'LG decimal key code', type:'NUMBER']]
+        attribute 'eventsReceived','number'
+        attribute 'duplicateEvents','number'
+        attribute 'lastEvent','string'
+        attribute 'lastEventTime','string'
+        attribute 'callbackStatus','string'
+        command 'resetEventStats'
         command 'showKey'
         command 'pairTV'
         command 'volumeUp'
@@ -52,6 +58,7 @@ metadata {
     preferences {
         input name:'enableWake', type:'bool', title:'Enable experimental Wake-on-LAN', defaultValue:false
         input name:'wakeMac', type:'text', title:'TV network adapter MAC address (optional)'
+        input name:'udapEvents', type:'bool', title:'Receive UDAP events (use TV MAC as network ID, then Pair TV)', defaultValue:false
         input name:'tvIp', type:'text', title:'TV LAN IPv4 address', required:true
         input name:'tvPort', type:'number', title:'TV UDAP port', defaultValue:8080, range:'1..65535'
         input name:'tvKey', type:'password', title:'Six-digit TV pairing code'
@@ -64,13 +71,85 @@ metadata {
     }
 }
 
+// UDP discovery is not needed here. The TV posts to the port in UDAP hello.
+private boolean eventRouteReady(){
+    String dni=device.deviceNetworkId?.toString() ?: ''
+    return settings.udapEvents==true && (dni ==~ /[0-9A-F]{12}/)
+}
+def resetEventStats(){
+    state.received=0
+    state.duplicates=0
+    state.lastSignature=null
+    state.lastEventMs=null
+    emitValue('eventsReceived',0)
+    emitValue('duplicateEvents',0)
+    emitValue('lastEvent','None')
+    emitValue('lastEventTime','Never')
+}
+void parse(String description){
+    if(!eventRouteReady() || !description || description.size()>65536) return
+    try {
+        Map msg=parseLanMessage(description)
+        String ip=settings.tvIp?.trim()
+        if(!ip) return
+        String hex=ip.tokenize('.').collect{ Integer.toHexString(it.toInteger()).padLeft(2,'0') }.join('').toUpperCase()
+        String src=msg.ip?.toString()?.toUpperCase()
+        if(src!=ip && src!=hex) return
+        if(msg.mac && msg.mac.toString().replaceAll(/[:-]/,'').toUpperCase()!=device.deviceNetworkId) return
+        String body=msg.body?.toString()?.trim()
+        if(!body || body.size()>32768 || body.toUpperCase().contains('<!DOCTYPE')) return
+        def root=new XmlSlurper().parseText(body)
+        if(root.name()!='envelope' || root.api.size()!=1) return
+        def api=root.api
+        String name=api.name.text().trim()
+        String kind=api.@type.text()
+        if(kind=='pairing'){
+            if(name!='byebye') return
+        } else if(kind!='event' || !(name ==~ /[A-Za-z][A-Za-z0-9_]{0,63}/)) return
+        long time=now()
+        state.received=(state.received ?: 0)+1
+        emitValue('eventsReceived',state.received)
+        String signature=name+'|'+api.inputSourceIdx.text().take(10)
+        if(state.lastSignature==signature && time-(state.lastEventMs ?: 0L)<1000L){
+            state.duplicates=(state.duplicates ?: 0)+1
+            emitValue('duplicateEvents',state.duplicates)
+            return
+        }
+        state.lastSignature=signature
+        state.lastEventMs=time
+        emitValue('lastEvent',name)
+        emitValue('lastEventTime',new Date(time).format('yyyy-MM-dd HH:mm:ss',location.timeZone))
+        if(name in ['byebye','inputSourceChanged','ChannelChanged']){
+            if(name=='byebye') state.shutdownChecks=Math.min(3,(settings.failureLimit ?: 3) as int)
+            state.eventDue=time+(state.shutdownChecks ? 2000L : 400L)
+            scheduleEventCheck()
+        }
+    } catch(Exception ignored){ log.warn 'NetCast ignored an unreadable TV callback' }
+}
+// A callback is a hint only. Let active controls finish before reading the TV.
+private void scheduleEventCheck(){
+    if(!state.eventDue || state.token || state.locked || !eventRouteReady()) return
+    int ms=Math.max(100L,(state.eventDue as long)-now()) as int
+    runInMillis(ms,'eventCheck')
+}
+def eventCheck(){
+    if(!state.eventDue || state.token || state.locked || !eventRouteReady()) return
+    if(now()<state.eventDue){ scheduleEventCheck(); return }
+    state.eventDue=null
+    beginTest('refresh',true)
+}
+
 def installed(){ initialize() }
 def updated(){ initialize() }
 def initialize(){
     unschedule()
     state.buttons=[]
     state.token = null
-    sendEvent(name:'driverVersion',value:'0.3.2')
+    sendEvent(name:'driverVersion',value:'0.3.3')
+    state.eventDue=null
+    state.shutdownChecks=0
+    if(state.received==null) resetEventStats()
+    emitValue('callbackStatus',settings.udapEvents!=true ? 'Disabled' : eventRouteReady() ? 'Run Pair TV' : 'Set network ID to uppercase TV MAC')
     state.locked = false
     state.retryAfter = 0L
     state.waitForRetry=false
@@ -93,6 +172,7 @@ private void emitValue(String key, value){
     if(device.currentValue(key)?.toString()!=value.toString()) sendEvent(name:key,value:value)
 }
 private void scheduleNext(){
+    scheduleEventCheck()
     if(settings.pollEnabled!=false && settings.tvIp && !state.locked){
         int seconds = state.slow ? (settings.standbySeconds ?: 60) as int : (settings.activeSeconds ?: 30) as int
         if(state.waitForRetry){
@@ -142,9 +222,15 @@ private void missed(){
         emitValue('powerStatus',settings.inferOff==false ? 'unknown' : 'off')
         emitValue('pairingStatus','unknown')
     }
+    if(state.shutdownChecks){
+        state.shutdownChecks=state.shutdownChecks-1
+        if(state.shutdownChecks && !state.slow) state.eventDue=now()+3000L
+        else state.shutdownChecks=0
+    }
     finish(state.slow ? 'TV unreachable' : 'No response - checking')
 }
 private void reachable(){
+    if(state.step=='audio' && !state.eventDue) state.shutdownChecks=0
     state.failures=0
     state.slow=false
     emitValue('consecutiveFailures',0)
@@ -411,7 +497,7 @@ private void requestStep(String step){
         } else {
             String pin = settings.tvKey?.toString()?.replaceAll(/\s/,'')
             if(!validPairingCode()){ finish('Enter the six-digit pairing code and save preferences'); return }
-            inner = "<name>hello</name><value>${pin}</value><port>8080</port>"
+            inner = "<name>hello</name><value>${pin}</value><port>${eventRouteReady()?39501:8080}</port>"
         }
         params.uri = state.base + (remote ? '/command' : '/pairing')
         params.requestContentType = 'text/xml'
@@ -430,7 +516,10 @@ def netcastResponse(response,data){
     try {
         def code = response.getStatus()
         if(!code || code<100 || code==408 || code==599){ missed(); return }
-        if(step=='pair') pairResult("HTTP ${code}")
+        if(step=='pair'){
+            pairResult("HTTP ${code}")
+            if(eventRouteReady()) emitValue('callbackStatus',code==200 ? 'Port 39501 advertised' : 'Pairing failed')
+        }
         reachable()
         if(code==401){ unauthorized(step); return }
         if(code!=200){ finish("${step} HTTP ${code}"); return }

@@ -1,7 +1,7 @@
 long clock=1798060000000L
 def values=[:], jobs=[:], pending=[], prefs=[tvIp:'192.168.1.5',tvKey:'001234']
 def wakes=[]
-def ctx=new Binding([sendHubCommand:{wakes<<it.cmd},metadata:{c->},settings:prefs,state:[:],now:{++clock},device:[currentValue:{values[it]}],location:[timeZone:TimeZone.getTimeZone('UTC')],
+def ctx=new Binding([sendHubCommand:{wakes<<it.cmd},metadata:{c->},settings:prefs,state:[:],now:{++clock},device:[deviceNetworkId:"virtual",currentValue:{values[it]}],location:[timeZone:TimeZone.getTimeZone('UTC')],
     sendEvent:{e->if(e.name=='lastPairResult' && e.value.contains('HTTP')) assert e.isStateChange; values[e.name]=e.value},log:[info:{m->},warn:{m->}],
     runInMillis:{ms,n->jobs[n]=ms/1000.0},runIn:{s,n->jobs[n]=s},unschedule:{n=null->if(n) jobs.remove(n) else jobs.clear()},
     asynchttpGet:{n,p,d->pending<<[p,d]},asynchttpPost:{n,p,d->pending<<[p,d]}])
@@ -236,3 +236,51 @@ tv.down()
 tv.initialize()
 reply('key')
 assert pending.empty && jobs.pollTv==30
+def peer=[ip:'C0A80105',mac:'0201AABBCCDD']
+ctx.setVariable('parseLanMessage',{body->peer+[body:body]})
+def change='<envelope><api type="event"><name>inputSourceChanged</name><inputSourceIdx>3</inputSourceIdx></api></envelope>'
+def bye='<envelope><api type="pairing"><name>byebye</name><port>39501</port></api></envelope>'
+tv.parse(change)
+assert values.eventsReceived==0
+prefs.udapEvents=true
+tv.updated()
+assert values.callbackStatus.contains('network ID')
+ctx.getVariable('device').deviceNetworkId=peer.mac
+tv.updated()
+tv.pairTV()
+assert pending[0][0].body.contains('<port>39501</port>')
+reply('pair')
+tick('confirmPair')
+audio('audio',14,false)
+hdmi()
+peer.ip='C0A80106'
+tv.parse(bye)
+assert values.eventsReceived==0
+peer.ip='192.168.1.5'
+tv.volumeUp()
+tv.parse(change)
+assert values.lastEvent=='inputSourceChanged' && pending.size()==1
+audio('audio',14,false)
+reply('key')
+tick('verifyBurst')
+audio('verify',15,false)
+tick('eventCheck')
+audio('audio',15,false)
+hdmi()
+tv.parse(bye)
+clock+=248
+tv.parse(bye)
+assert values.duplicateEvents==1 && values.eventsReceived==3 && values.powerStatus=='on'
+tick('eventCheck')
+audio('audio',15,false)
+hdmi()
+assert values.powerStatus=='on' && !jobs.containsKey('eventCheck')
+clock+=2000
+tv.parse(bye)
+3.times{
+    tick('eventCheck')
+    reply('audio','',408)
+}
+assert values.powerStatus=='off' && values.consecutiveFailures==3 && !jobs.containsKey('eventCheck')
+tv.resetEventStats()
+assert values.eventsReceived==0 && values.duplicateEvents==0
