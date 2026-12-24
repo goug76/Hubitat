@@ -55,3 +55,14 @@ jobs:
       - run: groovy tests/notifications.groovy
       - run: groovy tests/xfinity.groovy
       - run: groovy tests/netcast.groovy
+
+  netcast-services:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - shell: powershell
+        run: ./tests/netcast-services.ps1
+      - shell: pwsh
+        run: ./tests/netcast-services.ps1
